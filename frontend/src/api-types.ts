@@ -202,6 +202,8 @@ export interface components {
             filename: string | null;
             /** Lineno */
             lineno: number | null;
+            /** Detail */
+            detail: string | null;
         };
         /** DiagnosticsModel */
         DiagnosticsModel: {

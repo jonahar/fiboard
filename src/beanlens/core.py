@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import sys
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
@@ -38,6 +39,7 @@ class Diagnostic:
     message: str
     filename: str | None = None
     lineno: int | None = None
+    detail: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -46,6 +48,7 @@ class Diagnostic:
             "message": self.message,
             "filename": self.filename,
             "lineno": self.lineno,
+            "detail": self.detail,
         }
 
 
@@ -256,13 +259,32 @@ class Snapshot:
         result: list[Diagnostic] = []
         for error in self.errors:
             source = getattr(error, "source", {}) or {}
+            message = str(getattr(error, "message", error))
+            kind = type(error).__name__
+            detail = None
+            # A plugin that fails to import is skipped by Beancount and the
+            # reports render without it — which can change the numbers, so
+            # it gets its own kind (the UI banners it) and a clean message
+            # instead of Beancount's raw traceback.
+            plugin = re.match(r'Error importing "([^"]+)"', message)
+            if plugin:
+                kind = "PluginLoadError"
+                detail = message
+                message = (
+                    f'Plugin "{plugin.group(1)}" could not be imported and '
+                    "was skipped, so these reports may differ from the full "
+                    "ledger. If the plugin lives outside the ledger's "
+                    "directory, restart Beanlens with --python-path "
+                    "pointing at the directory that contains it."
+                )
             result.append(
                 Diagnostic(
                     severity="error",
-                    kind=type(error).__name__,
-                    message=str(getattr(error, "message", error)),
+                    kind=kind,
+                    message=message,
                     filename=source.get("filename"),
                     lineno=source.get("lineno"),
+                    detail=detail,
                 )
             )
         return result

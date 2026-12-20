@@ -674,6 +674,17 @@
               }
             ],
             "title": "Lineno"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
           }
         },
         "type": "object",
@@ -682,7 +693,8 @@
           "kind",
           "message",
           "filename",
-          "lineno"
+          "lineno",
+          "detail"
         ],
         "title": "DiagnosticModel"
       },

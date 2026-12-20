@@ -146,6 +146,7 @@ function Shell() {
             </span>
           </div>
         </header>
+        <PluginBanner />
         <main>
           <Outlet />
         </main>
@@ -168,6 +169,38 @@ function useConversionWarnings() {
     enabled: !!status,
     select: (data) => data.warnings,
   });
+}
+
+function useDiagnostics() {
+  const status = useStatus();
+  return useQuery({
+    queryKey: ["diagnostics", status?.snapshot_id],
+    queryFn: api.diagnostics,
+    enabled: !!status,
+  });
+}
+
+/** A skipped plugin can change the numbers, so it banners every page
+ * instead of hiding behind the warnings count. */
+function PluginBanner() {
+  const diagnostics = useDiagnostics();
+  const skipped = (diagnostics.data?.diagnostics ?? []).filter(
+    (d) => d.kind === "PluginLoadError",
+  );
+  if (skipped.length === 0) return null;
+  return (
+    <div
+      role="alert"
+      className="mb-4 rounded-xl bg-error-bg px-4 py-3 text-sm text-error-ink ring-1 ring-error-ink/30"
+    >
+      {skipped.map((d, i) => (
+        <p key={i}>{d.message}</p>
+      ))}
+      <Link to="/warnings" className="font-medium underline">
+        Details on the warnings page
+      </Link>
+    </div>
+  );
 }
 
 function WarningsIndicator() {
@@ -207,11 +240,7 @@ const WARNING_KIND_LABELS: Record<string, string> = {
 
 function WarningsPage() {
   const status = useStatus();
-  const diagnostics = useQuery({
-    queryKey: ["diagnostics", status?.snapshot_id],
-    queryFn: api.diagnostics,
-    enabled: !!status,
-  });
+  const diagnostics = useDiagnostics();
   const conversion = useConversionWarnings();
   const diag = diagnostics.data?.diagnostics ?? [];
   const warnings = conversion.data ?? [];
@@ -250,6 +279,16 @@ function WarningsPage() {
                       ({d.filename.split("/").pop()}
                       {d.lineno ? `:${d.lineno}` : ""})
                     </span>
+                  )}
+                  {d.detail && (
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-xs text-muted">
+                        Show traceback
+                      </summary>
+                      <pre className="mt-1 overflow-x-auto rounded-lg bg-card p-3 font-mono text-xs whitespace-pre-wrap">
+                        {d.detail}
+                      </pre>
+                    </details>
                   )}
                 </li>
               ))}

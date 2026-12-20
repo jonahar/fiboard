@@ -28,6 +28,10 @@ source of truth, and Beanlens never modifies it.
   absorbed into a total. Warnings live behind the ⚠ indicator in the
   header, which opens a dedicated warnings page instead of cluttering
   every report.
+- Honest about degraded loads: if a ledger plugin can't be imported, it is
+  skipped, the reports still render, and a banner on every page says so —
+  a skipped plugin can change the numbers, so it never hides behind the
+  warnings count.
 - Linkable: date, currency, conversion mode, and journal filters live in
   the URL, so every view can be bookmarked or shared.
 - Fava-style reload: Beanlens watches your ledger files and shows a

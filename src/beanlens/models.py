@@ -37,6 +37,7 @@ class DiagnosticModel(BaseModel):
     message: str
     filename: str | None
     lineno: int | None
+    detail: str | None
 
 
 class DiagnosticsModel(BaseModel):

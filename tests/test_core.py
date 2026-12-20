@@ -171,3 +171,27 @@ def test_plugin_next_to_ledger_imports_automatically(tmp_path):
     )
     snapshot = load_snapshot(ledger)
     assert snapshot.diagnostics() == []
+
+
+def test_missing_plugin_is_a_plugin_load_error(tmp_path):
+    """A plugin that can't import is skipped, entries still load, and the
+    diagnostic is tagged so the UI can banner it — clean message up front,
+    Beancount's traceback kept in detail."""
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        'plugin "no_such_pkg.my_plugin"\n'
+        "2024-01-01 open Assets:Cash USD\n"
+        "2024-01-01 open Equity:Opening USD\n"
+        '2024-01-02 * "x"\n'
+        "  Assets:Cash 100 USD\n"
+        "  Equity:Opening -100 USD\n"
+    )
+    snapshot = load_snapshot(ledger)
+    assert len(snapshot.transactions) == 1
+    (diag,) = snapshot.diagnostics()
+    assert diag.kind == "PluginLoadError"
+    assert 'Plugin "no_such_pkg.my_plugin"' in diag.message
+    assert "--python-path" in diag.message
+    assert "Traceback" not in diag.message
+    assert diag.detail is not None and "ModuleNotFoundError" in diag.detail
