@@ -62,6 +62,25 @@ uv run beanlens fixtures/multi.beancount
 A PyPI release (`uvx beanlens …` / `pipx run beanlens …`) is planned once
 the MVP settles; it does not exist yet.
 
+### Ledgers with Python plugins
+
+Beancount plugins (`plugin "plugins.my_checks"`) are imported
+by name, so their package must be on Python's module search path. Beanlens
+adds your ledger file's own directory automatically, which covers plugins
+sitting next to the ledger. If your plugins live elsewhere — for example a
+`plugins/` package at your ledger repo root, with the ledger in a
+subdirectory — point Beanlens at that root:
+
+```bash
+uv run beanlens --python-path ~/my-ledger ~/my-ledger/ledger/main.beancount
+# equivalently:
+PYTHONPATH=~/my-ledger uv run beanlens ~/my-ledger/ledger/main.beancount
+```
+
+`--python-path` is repeatable. If a plugin still fails to import, Beanlens
+shows the `LoadError` in the diagnostics banner rather than silently
+loading without it — check the path first.
+
 ## Configuration
 
 Beanlens reads an optional sidecar file, `beanlens.toml`, next to your main

@@ -12,9 +12,15 @@ from .core import Diagnostic, Snapshot, load_snapshot, serialize_transaction
 
 
 class LedgerService:
-    def __init__(self, ledger_path: Path, config_override: Path | None = None) -> None:
+    def __init__(
+        self,
+        ledger_path: Path,
+        config_override: Path | None = None,
+        python_paths: list[Path] | None = None,
+    ) -> None:
         self.ledger_path = ledger_path.resolve()
         self.config_override = config_override
+        self.python_paths = python_paths or []
         self._lock = threading.Lock()
         self.config: ConfigResult
         self.snapshot: Snapshot
@@ -26,7 +32,9 @@ class LedgerService:
         with self._lock:
             self.config = load_config(self.ledger_path, self.config_override)
             extra = [self.config.path] if self.config.path else []
-            self.snapshot = load_snapshot(self.ledger_path, extra_files=extra)
+            self.snapshot = load_snapshot(
+                self.ledger_path, extra_files=extra, python_paths=self.python_paths
+            )
             self.loaded_at = datetime.now(UTC)
             self._signatures = self.snapshot.file_signatures()
 

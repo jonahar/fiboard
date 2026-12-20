@@ -21,6 +21,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8765, help="Bind port (default 8765)")
     parser.add_argument("--config", type=Path, default=None, help="Path to beanlens.toml")
     parser.add_argument(
+        "--python-path",
+        type=Path,
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="Directory to add to sys.path so Beancount plugins import "
+        "(repeatable). The ledger file's directory is added automatically; "
+        "use this when plugins live elsewhere, e.g. a plugins/ package at "
+        "your ledger repo root. PYTHONPATH works too.",
+    )
+    parser.add_argument(
         "--allow-insecure-remote",
         action="store_true",
         help="Allow binding to a non-localhost interface without authentication. "
@@ -42,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    service = LedgerService(args.ledger, config_override=args.config)
+    service = LedgerService(args.ledger, config_override=args.config, python_paths=args.python_path)
     status = service.status()
     print(f"Beanlens serving {status['title']} ({status['transaction_count']} transactions)")
     if status["diagnostics_count"]:

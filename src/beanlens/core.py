@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import date
@@ -277,7 +278,20 @@ class Snapshot:
         return signatures
 
 
-def load_snapshot(ledger_path: Path, extra_files: list[Path] | None = None) -> Snapshot:
+def load_snapshot(
+    ledger_path: Path,
+    extra_files: list[Path] | None = None,
+    python_paths: list[Path] | None = None,
+) -> Snapshot:
+    # Beancount plugins are imported by name, so their package must be on
+    # sys.path. The ledger file's own directory is added automatically
+    # (the common layout: plugins next to the ledger); callers can add
+    # more roots (e.g. a repo root containing a plugins/ package) via
+    # python_paths / --python-path, and PYTHONPATH is honored as usual.
+    for path in [ledger_path.resolve().parent, *(python_paths or [])]:
+        path_entry = str(path.resolve())
+        if path_entry not in sys.path:
+            sys.path.insert(0, path_entry)
     entries, errors, options = loader.load_file(str(ledger_path))
     files: dict[str, Path] = {str(ledger_path): ledger_path}
     for entry in entries:

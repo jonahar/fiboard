@@ -136,3 +136,38 @@ def test_broken_ledger_diagnostics():
     diagnostics = snapshot.diagnostics()
     assert len(diagnostics) >= 1
     assert any("balance" in d.message.lower() for d in diagnostics)
+
+
+def test_plugin_import_via_python_paths(tmp_path):
+    """Plugins in a package at a repo root import when that root is passed."""
+    pkg = tmp_path / "plugins"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "noop.py").write_text(
+        "__plugins__ = ('noop',)\n\n\ndef noop(entries, options_map):\n    return entries, []\n"
+    )
+    ledger_dir = tmp_path / "ledger"
+    ledger_dir.mkdir()
+    ledger = ledger_dir / "main.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        'plugin "plugins.noop"\n'
+        "2024-01-01 open Assets:Cash USD\n"
+    )
+    snapshot = load_snapshot(ledger, python_paths=[tmp_path])
+    assert snapshot.diagnostics() == []
+
+
+def test_plugin_next_to_ledger_imports_automatically(tmp_path):
+    """A plugin module sitting next to the ledger file needs no flags."""
+    (tmp_path / "local_plugin.py").write_text(
+        "__plugins__ = ('noop',)\n\n\ndef noop(entries, options_map):\n    return entries, []\n"
+    )
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        'plugin "local_plugin"\n'
+        "2024-01-01 open Assets:Cash USD\n"
+    )
+    snapshot = load_snapshot(ledger)
+    assert snapshot.diagnostics() == []
