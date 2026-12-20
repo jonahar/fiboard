@@ -25,7 +25,9 @@ source of truth, and Beanlens never modifies it.
 - Explicit about money: conversion mode (market / cost / units) and target
   currency are always visible, amounts are decimal-exact end to end, and
   missing or stale prices are surfaced as warnings — never silently
-  absorbed into a total.
+  absorbed into a total. Warnings live behind the ⚠ indicator in the
+  header, which opens a dedicated warnings page instead of cluttering
+  every report.
 - Linkable: date, currency, conversion mode, and journal filters live in
   the URL, so every view can be bookmarked or shared.
 - Fava-style reload: Beanlens watches your ledger files and shows a
@@ -78,7 +80,7 @@ PYTHONPATH=~/my-ledger uv run beanlens ~/my-ledger/ledger/main.beancount
 ```
 
 `--python-path` is repeatable. If a plugin still fails to import, Beanlens
-shows the `LoadError` in the diagnostics banner rather than silently
+shows the `LoadError` on the warnings page (⚠ in the header) rather than silently
 loading without it — check the path first.
 
 ## Configuration

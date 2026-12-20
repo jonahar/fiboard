@@ -8,7 +8,7 @@ import {
   useNavigate,
 } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Status, type Transaction, type TreeNode } from "./api";
 import { formatMoney, formatUnits, todayIso } from "./format";
 
@@ -51,6 +51,11 @@ const incomeRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): ReportSearch => s as ReportSearch,
   component: IncomeStatementPage,
 });
+const warningsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/warnings",
+  component: WarningsPage,
+});
 const journalRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/journal",
@@ -59,7 +64,13 @@ const journalRoute = createRoute({
 });
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, balanceRoute, incomeRoute, journalRoute]),
+  routeTree: rootRoute.addChildren([
+    indexRoute,
+    balanceRoute,
+    incomeRoute,
+    journalRoute,
+    warningsRoute,
+  ]),
 });
 
 declare module "@tanstack/react-router" {
@@ -71,22 +82,13 @@ declare module "@tanstack/react-router" {
 function IndexRedirect() {
   const status = useStatus();
   const navigate = useNavigate();
-  const target = status?.settings.default_page ?? "balance-sheet";
-  // Render a link rather than navigating during render.
-  return (
-    <div className="py-16 text-center">
-      <Link
-        to={`/${target}` as "/balance-sheet"}
-        className="text-accent underline"
-        onClick={(e) => {
-          e.preventDefault();
-          void navigate({ to: `/${target}` as "/balance-sheet" });
-        }}
-      >
-        Open {target.replace("-", " ")}
-      </Link>
-    </div>
-  );
+  const target = status?.settings.default_page;
+  useEffect(() => {
+    if (target) {
+      void navigate({ to: `/${target}` as "/balance-sheet", replace: true });
+    }
+  }, [target, navigate]);
+  return <p className="py-16 text-center text-muted">Loading…</p>;
 }
 
 function Shell() {
@@ -111,7 +113,7 @@ function Shell() {
   return (
     <StatusContext.Provider value={status}>
       <div className="mx-auto min-h-screen max-w-6xl px-4 pb-16 sm:px-6">
-        <header className="flex flex-wrap items-center gap-x-6 gap-y-3 py-6">
+        <header className="flex flex-wrap items-center gap-x-6 gap-y-3 py-4">
           <div className="flex items-baseline gap-3">
             <span className="text-2xl font-semibold tracking-tight">Beanlens</span>
             <span className="text-sm text-muted">{status?.title ?? "loading…"}</span>
@@ -138,12 +140,12 @@ function Shell() {
                 {reload.isPending ? "Refreshing…" : "Ledger changed — Refresh"}
               </button>
             )}
+            <WarningsIndicator />
             <span className="text-xs text-muted">
               {status ? `${status.transaction_count} transactions` : ""}
             </span>
           </div>
         </header>
-        <DiagnosticsBanner />
         <main>
           <Outlet />
         </main>
@@ -155,44 +157,144 @@ function Shell() {
   );
 }
 
-function DiagnosticsBanner() {
+/** Conversion warnings for the default balance-sheet view (today, market,
+ * default currency) — the set the header badge and /warnings page report. */
+function useConversionWarnings() {
   const status = useStatus();
-  const [open, setOpen] = useState(false);
+  return useQuery({
+    queryKey: ["conversion-warnings", status?.snapshot_id, status?.default_currency],
+    queryFn: () =>
+      api.balanceSheet({ conversion: "market", currency: status?.default_currency }),
+    enabled: !!status,
+    select: (data) => data.warnings,
+  });
+}
+
+function WarningsIndicator() {
+  const status = useStatus();
+  const conversion = useConversionWarnings();
+  const count = (status?.diagnostics_count ?? 0) + (conversion.data?.length ?? 0);
+  if (!status || count === 0) return null;
+  return (
+    <Link
+      to="/warnings"
+      aria-label={`${count} warning${count === 1 ? "" : "s"} — view all`}
+      title={`${count} warning${count === 1 ? "" : "s"} — view all`}
+      className="relative flex h-8 w-8 items-center justify-center rounded-full bg-warn-bg text-warn-ink ring-1 ring-warn-ink/30 transition hover:brightness-95"
+    >
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true">
+        <path
+          d="M12 4 2.5 20h19L12 4Z"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinejoin="round"
+        />
+        <path d="M12 10v4.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        <circle cx="12" cy="17.2" r="1" fill="currentColor" />
+      </svg>
+      <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-warn-ink px-1 text-[10px] font-semibold text-white">
+        {count}
+      </span>
+    </Link>
+  );
+}
+
+const WARNING_KIND_LABELS: Record<string, string> = {
+  "missing-price": "Missing prices",
+  "stale-price": "Stale prices",
+  "cross-rate": "Cross rates",
+};
+
+function WarningsPage() {
+  const status = useStatus();
   const diagnostics = useQuery({
     queryKey: ["diagnostics", status?.snapshot_id],
     queryFn: api.diagnostics,
-    enabled: (status?.diagnostics_count ?? 0) > 0,
+    enabled: !!status,
   });
-  if (!status || status.diagnostics_count === 0) return null;
+  const conversion = useConversionWarnings();
+  const diag = diagnostics.data?.diagnostics ?? [];
+  const warnings = conversion.data ?? [];
+  const byKind = new Map<string, typeof warnings>();
+  for (const warning of warnings) {
+    byKind.set(warning.kind, [...(byKind.get(warning.kind) ?? []), warning]);
+  }
+  const empty = diag.length === 0 && warnings.length === 0;
   return (
-    <div className="mb-6 rounded-card bg-error-bg px-5 py-3 text-sm text-error-ink ring-1 ring-error-ink/20">
-      <button className="font-medium" onClick={() => setOpen(!open)}>
-        {status.diagnostics_count} diagnostic{status.diagnostics_count === 1 ? "" : "s"} while
-        loading the ledger {open ? "▾" : "▸"}
-      </button>
-      {open && (
-        <ul className="mt-2 space-y-1">
-          {(diagnostics.data?.diagnostics ?? []).map((d, i) => (
-            <li key={i}>
-              <span className="font-mono text-xs">{d.kind}</span> {d.message}
-              {d.filename && (
-                <span className="text-xs opacity-70">
-                  {" "}
-                  ({d.filename.split("/").pop()}
-                  {d.lineno ? `:${d.lineno}` : ""})
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
+    <>
+      <h1 className="mb-4 text-xl font-semibold">Warnings</h1>
+      {(diagnostics.isLoading || conversion.isLoading) && <p className="text-muted">Loading…</p>}
+      {empty && !diagnostics.isLoading && !conversion.isLoading && (
+        <Card>
+          <p className="text-muted">No warnings. The ledger loaded cleanly and every amount
+          converts with a current price.</p>
+        </Card>
       )}
-    </div>
+      <div className="space-y-4">
+        {diag.length > 0 && (
+          <Card>
+            <h2 className="mb-2 font-semibold text-error-ink">
+              Ledger diagnostics ({diag.length})
+            </h2>
+            <p className="mb-3 text-sm text-muted">
+              Problems reported by Beancount while loading — plugin failures, invalid
+              directives, failed balance assertions, config errors.
+            </p>
+            <ul className="space-y-1.5 text-sm">
+              {diag.map((d, i) => (
+                <li key={i}>
+                  <span className="font-mono text-xs">{d.kind}</span> {d.message}
+                  {d.filename && (
+                    <span className="text-xs text-muted">
+                      {" "}
+                      ({d.filename.split("/").pop()}
+                      {d.lineno ? `:${d.lineno}` : ""})
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+        {[...byKind.entries()].map(([kind, items]) => (
+          <Card key={kind}>
+            <h2 className="mb-2 font-semibold text-warn-ink">
+              {WARNING_KIND_LABELS[kind] ?? kind} ({items.length})
+            </h2>
+            <ul className="space-y-1.5 text-sm">
+              {items.map((w, i) => (
+                <li key={i}>{w.message}</li>
+              ))}
+            </ul>
+          </Card>
+        ))}
+        {warnings.length > 0 && (
+          <p className="text-xs text-muted">
+            Conversion warnings are evaluated for the balance sheet as of today, at market
+            value in {status?.default_currency}. Other dates or currencies can warn
+            differently; reports link here when their own view is affected.
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Subtle inline hint on a report whose own view has conversion warnings. */
+function WarningsHint({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <p className="mb-4 text-sm text-warn-ink">
+      <Link to="/warnings" className="underline decoration-warn-ink/40 underline-offset-2">
+        ⚠ {count} conversion warning{count === 1 ? "" : "s"} in this view
+      </Link>
+    </p>
   );
 }
 
 function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-card bg-card p-6 shadow-sm ring-1 ring-line ${className}`}>
+    <section className={`rounded-card bg-card p-4 shadow-sm ring-1 ring-line ${className}`}>
       {children}
     </section>
   );
@@ -213,24 +315,11 @@ function Headline({
     <Card>
       <div className="text-sm text-muted">{label}</div>
       <div
-        className={`tabular mt-1 text-3xl font-semibold tracking-tight ${accent ? "text-accent" : ""}`}
+        className={`tabular mt-0.5 text-2xl font-semibold tracking-tight ${accent ? "text-accent" : ""}`}
       >
         {formatMoney(amount, currency)}
       </div>
     </Card>
-  );
-}
-
-function Warnings({ warnings }: { warnings: { kind: string; message: string }[] }) {
-  if (warnings.length === 0) return null;
-  return (
-    <div className="mb-6 rounded-card bg-warn-bg px-5 py-3 text-sm text-warn-ink ring-1 ring-warn-ink/20">
-      <ul className="space-y-1">
-        {warnings.map((w, i) => (
-          <li key={i}>⚠ {w.message}</li>
-        ))}
-      </ul>
-    </div>
   );
 }
 
@@ -313,40 +402,132 @@ function ReportControls({
   );
 }
 
-function AccountTree({ nodes, depth = 0 }: { nodes: TreeNode[]; depth?: number }) {
+function AccountTree({
+  nodes,
+  depth = 0,
+  collapsed,
+  onToggle,
+}: {
+  nodes: TreeNode[];
+  depth?: number;
+  collapsed: ReadonlySet<string>;
+  onToggle: (account: string) => void;
+}) {
   const navigate = useNavigate();
   return (
     <ul>
-      {nodes.map((node) => (
-        <li key={node.account}>
-          <div
-            className="flex items-baseline justify-between gap-4 border-b border-line/60 py-2 last:border-0"
-            style={{ paddingLeft: depth * 20 }}
-          >
-            <button
-              className={`text-left hover:text-accent ${depth === 0 ? "font-semibold" : ""}`}
-              title={`Journal for ${node.account}`}
-              onClick={() =>
-                void navigate({ to: "/journal", search: { account: node.account } })
-              }
+      {nodes.map((node) => {
+        const hasChildren = node.children.length > 0;
+        const isCollapsed = collapsed.has(node.account);
+        return (
+          <li key={node.account}>
+            <div
+              className="flex items-baseline justify-between gap-3 border-b border-line/60 py-[3px] text-sm leading-5 last:border-0"
+              style={{ paddingLeft: depth * 16 }}
             >
-              {node.name}
-              {node.incomplete && <span className="ml-2 text-xs text-warn-ink">incomplete</span>}
-            </button>
-            <span className="tabular text-right">
-              {node.total !== null ? (
-                formatMoney(node.total, node.currency)
-              ) : (
-                <span className="text-sm text-muted">
-                  {node.units.map((u) => formatUnits(u.amount, u.commodity)).join(" · ") || "—"}
-                </span>
-              )}
-            </span>
-          </div>
-          {node.children.length > 0 && <AccountTree nodes={node.children} depth={depth + 1} />}
-        </li>
-      ))}
+              <span className="flex min-w-0 items-baseline">
+                {hasChildren ? (
+                  <button
+                    aria-expanded={!isCollapsed}
+                    aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${node.account}`}
+                    title={`${isCollapsed ? "Expand" : "Collapse"} ${node.account}`}
+                    onClick={() => onToggle(node.account)}
+                    className="mr-0.5 w-4 shrink-0 text-center text-[10px] text-muted transition hover:text-accent"
+                  >
+                    {isCollapsed ? "▸" : "▾"}
+                  </button>
+                ) : (
+                  <span className="mr-0.5 w-4 shrink-0" aria-hidden="true" />
+                )}
+                <button
+                  className={`truncate text-left hover:text-accent ${depth === 0 ? "font-semibold" : ""}`}
+                  title={`Journal for ${node.account}`}
+                  onClick={() =>
+                    void navigate({ to: "/journal", search: { account: node.account } })
+                  }
+                >
+                  {node.name}
+                  {node.incomplete && (
+                    <span className="ml-2 text-xs text-warn-ink">incomplete</span>
+                  )}
+                </button>
+              </span>
+              <span className="tabular shrink-0 text-right">
+                {node.total !== null ? (
+                  formatMoney(node.total, node.currency)
+                ) : (
+                  <span className="text-[13px] text-muted">
+                    {node.units.map((u) => formatUnits(u.amount, u.commodity)).join(" · ") ||
+                      "—"}
+                  </span>
+                )}
+              </span>
+            </div>
+            {hasChildren && !isCollapsed && (
+              <AccountTree
+                nodes={node.children}
+                depth={depth + 1}
+                collapsed={collapsed}
+                onToggle={onToggle}
+              />
+            )}
+          </li>
+        );
+      })}
     </ul>
+  );
+}
+
+function collectParents(nodes: TreeNode[], into: string[] = []): string[] {
+  for (const node of nodes) {
+    if (node.children.length > 0) {
+      into.push(node.account);
+      collectParents(node.children, into);
+    }
+  }
+  return into;
+}
+
+/** Report sections with shared collapse state and Expand/Collapse all. */
+function AccountSections({
+  sections,
+  children,
+}: {
+  sections: TreeNode[];
+  children?: ReactNode;
+}) {
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (account: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(account)) next.delete(account);
+      else next.add(account);
+      return next;
+    });
+  const controlClass =
+    "rounded-full bg-card px-3 py-1 text-xs text-muted ring-1 ring-line transition hover:text-accent";
+  return (
+    <>
+      <div className="mb-2 flex justify-end gap-1.5">
+        <button className={controlClass} onClick={() => setCollapsed(new Set())}>
+          Expand all
+        </button>
+        <button
+          className={controlClass}
+          onClick={() => setCollapsed(new Set(collectParents(sections)))}
+        >
+          Collapse all
+        </button>
+      </div>
+      <div className="grid items-start gap-3 lg:grid-cols-2">
+        {sections.map((section) => (
+          <Card key={section.account}>
+            <AccountTree nodes={[section]} collapsed={collapsed} onToggle={toggle} />
+          </Card>
+        ))}
+        {children}
+      </div>
+    </>
   );
 }
 
@@ -380,8 +561,8 @@ function BalanceSheetPage() {
       {query.isError && <p className="text-error-ink">Failed to load balance sheet.</p>}
       {data && (
         <>
-          <Warnings warnings={data.warnings} />
-          <div className="mb-6 grid gap-4 sm:grid-cols-3">
+          <WarningsHint count={data.warnings.length} />
+          <div className="mb-4 grid gap-3 sm:grid-cols-3">
             <Headline label="Net worth" amount={netWorth} currency={data.currency} accent />
             <Headline label="Assets" amount={totals.assets as string} currency={data.currency} />
             <Headline
@@ -390,14 +571,9 @@ function BalanceSheetPage() {
               currency={data.currency}
             />
           </div>
-          <div className="grid gap-4 lg:grid-cols-2">
-            {data.sections.map((section) => (
-              <Card key={section.account}>
-                <AccountTree nodes={[section]} />
-              </Card>
-            ))}
+          <AccountSections sections={data.sections}>
             <Card>
-              <div className="flex items-baseline justify-between py-2">
+              <div className="flex items-baseline justify-between py-[3px] text-sm leading-5">
                 <span className="font-semibold">Net income (to date)</span>
                 <span className="tabular">
                   {formatMoney(totals.net_income as string, data.currency)}
@@ -407,7 +583,7 @@ function BalanceSheetPage() {
                 Assets = liabilities + equity + net income. Click any account to see its journal.
               </p>
             </Card>
-          </div>
+          </AccountSections>
         </>
       )}
     </>
@@ -487,8 +663,8 @@ function IncomeStatementPage() {
       {query.isError && <p className="text-error-ink">Failed to load income statement.</p>}
       {data && (
         <>
-          <Warnings warnings={data.warnings} />
-          <div className="mb-6 grid gap-4 sm:grid-cols-3">
+          <WarningsHint count={data.warnings.length} />
+          <div className="mb-4 grid gap-3 sm:grid-cols-3">
             <Headline label="Income" amount={totals.income as string} currency={data.currency} />
             <Headline
               label="Expenses"
@@ -497,13 +673,7 @@ function IncomeStatementPage() {
             />
             <Headline label="Net" amount={totals.net as string} currency={data.currency} accent />
           </div>
-          <div className="grid gap-4 lg:grid-cols-2">
-            {data.sections.map((section) => (
-              <Card key={section.account}>
-                <AccountTree nodes={[section]} />
-              </Card>
-            ))}
-          </div>
+          <AccountSections sections={data.sections} />
         </>
       )}
     </>
