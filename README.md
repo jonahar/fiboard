@@ -4,15 +4,17 @@ A modern, local-first web UI for [Beancount](https://beancount.github.io/docs/)
 ledgers.
 
 Beanlens runs against a ledger file on your own machine — no accounts, no
-cloud, no telemetry — and gives you three things done well: a **balance
-sheet**, an **income statement**, and a fast **journal explorer** with
+cloud, no telemetry — and gives you a few things done well: a **balance
+sheet**, an **income statement**, **holdings** (cost basis, market value,
+unrealized gain per position), and a fast **journal explorer** with
 drill-down by account and tag. It is read-only: your ledger file stays the
 source of truth, and Beanlens never modifies it.
 
 ![Beanlens balance sheet](docs/assets/screenshot.png)
 
 > **Status: early development.** The read-only MVP (balance sheet, income
-> statement, journal explorer) works against fixture and real ledgers.
+> statement, holdings, journal explorer) works against fixture and real
+> ledgers.
 > There is no PyPI release, Docker image, or password login yet — those are
 > planned. Today you run Beanlens from source (see below).
 
@@ -152,10 +154,11 @@ frontend typecheck/tests/build, and the OpenAPI client drift check.
 
 ## Roadmap
 
-- **Now:** read-only MVP — balance sheet, income statement, journal
-  explorer, conversion controls, diagnostics, file-watch refresh.
-- **Next:** holdings/commodities/prices basics, documents, error
-  workflows; optional single-password login and a Docker image for server
+- **Now:** read-only MVP — balance sheet, income statement, holdings
+  basics, journal explorer, conversion controls, diagnostics, file-watch
+  refresh.
+- **Next:** commodities/prices views, documents, error workflows;
+  optional single-password login and a Docker image for server
   deployment; PyPI release.
 - **Later:** saved views, BQL query console, declarative + Python +
   custom-frontend extensions with a versioned SDK (seams and draft

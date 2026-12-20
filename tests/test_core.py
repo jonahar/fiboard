@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from beanlens.core import balance_sheet, income_statement, journal, load_snapshot
+from beanlens.core import balance_sheet, holdings, income_statement, journal, load_snapshot
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 
@@ -195,3 +195,64 @@ def test_missing_plugin_is_a_plugin_load_error(tmp_path):
     assert "--python-path" in diag.message
     assert "Traceback" not in diag.message
     assert diag.detail is not None and "ModuleNotFoundError" in diag.detail
+
+
+def test_holdings_multi(multi):
+    # Lots after the 2024-05-01 sale: 6 ACME {100 USD} + 5 ACME {120 USD};
+    # price 145 USD and USD/ILS 3.70 on 2024-05-02.
+    report = holdings(multi, as_of=date(2024, 5, 2), currency="ILS")
+    (row,) = report["rows"]
+    assert row["account"] == "Assets:Investments:Brokerage"
+    assert row["commodity"] == "ACME"
+    assert Decimal(row["units"]) == Decimal(11)
+    assert row["cost_currency"] == "USD"
+    assert Decimal(row["average_cost"]) == Decimal("109.090909")  # 1200 / 11
+    assert Decimal(row["price"]) == Decimal(145)
+    assert row["price_date"] == "2024-05-02"
+    assert Decimal(row["cost_basis"]) == Decimal("4440")  # 1200 USD * 3.70
+    assert Decimal(row["market_value"]) == Decimal("5901.5")  # 11 * 145 * 3.70
+    assert Decimal(row["gain"]) == Decimal("1461.5")
+    assert Decimal(row["gain_percent"]) == Decimal("32.92")
+    assert [(lot["units"], lot["cost_per_unit"]) for lot in row["lots"]] == [
+        ("6", "100"),
+        ("5", "120"),
+    ]
+    assert Decimal(report["totals"]["market_value"]) == Decimal("5901.5")
+    assert report["totals"]["incomplete"] is False
+
+
+def test_holdings_as_of_excludes_future(multi):
+    # Before the sale: 15 ACME, cost 1600 USD, price 130 USD on 2024-03-15.
+    report = holdings(multi, as_of=date(2024, 3, 15), currency="USD")
+    (row,) = report["rows"]
+    assert Decimal(row["units"]) == Decimal(15)
+    assert Decimal(row["cost_basis"]) == Decimal(1600)
+    assert Decimal(row["market_value"]) == Decimal(1950)
+    assert Decimal(row["gain"]) == Decimal(350)
+
+
+def test_holdings_missing_price_is_null_not_zero(tmp_path):
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Brokerage\n"
+        "2024-01-01 open Assets:Cash USD\n"
+        '2024-01-02 * "Buy"\n'
+        "  Assets:Brokerage  10 NOPRICE {50.00 USD}\n"
+        "  Assets:Cash\n"
+    )
+    report = holdings(load_snapshot(ledger), as_of=date(2024, 1, 3), currency="USD")
+    (row,) = report["rows"]
+    assert Decimal(row["cost_basis"]) == Decimal(500)
+    assert row["price"] is None
+    assert row["market_value"] is None
+    assert row["gain"] is None
+    assert row["gain_percent"] is None
+    assert report["totals"]["incomplete"] is True
+    assert any(w["kind"] == "missing-price" for w in report["warnings"])
+
+
+def test_holdings_empty(minimal):
+    report = holdings(minimal, as_of=date(2024, 12, 31), currency="USD")
+    assert report["rows"] == []
+    assert Decimal(report["totals"]["market_value"]) == Decimal(0)

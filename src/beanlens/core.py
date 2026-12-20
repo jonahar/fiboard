@@ -626,6 +626,140 @@ def income_statement(
     }
 
 
+def _round6(value: Decimal) -> str:
+    """Per-unit amounts (average cost, price): 6dp is plenty, exact totals
+    are computed from unrounded values."""
+    return dec_str(value.quantize(Decimal("0.000001")))
+
+
+def _converted_total(lots: list[Position], converter: Converter) -> Decimal | None:
+    total = ZERO
+    for lot in lots:
+        value = converter.value(lot)
+        if value is None:
+            return None
+        total += value
+    return total
+
+
+def holdings(snapshot: Snapshot, *, as_of: date, currency: str) -> dict[str, Any]:
+    """Asset positions with a cost basis, grouped by
+    account/commodity/cost currency, with cost basis, market value, and
+    unrealized gain in the target currency. Assets only: cost-bearing
+    postings elsewhere (e.g. income offsets for granted shares) are not
+    holdings. Unvaluable rows carry nulls plus a conversion warning —
+    never a silently absorbed zero."""
+    cost_converter = Converter(snapshot.prices, "cost", currency, as_of)
+    market_converter = Converter(snapshot.prices, "market", currency, as_of)
+    by_account = aggregate_positions(
+        snapshot.transactions, date_to=as_of, roots=("Assets",)
+    )
+    groups: dict[tuple[str, str, str], list[Position]] = defaultdict(list)
+    for account, positions in by_account.items():
+        for (commodity, cost_number, cost_currency), units in positions.items():
+            if units == 0 or cost_number is None:
+                continue
+            groups[(account, commodity, cost_currency or currency)].append(
+                Position(units, commodity, cost_number, cost_currency)
+            )
+    rows: list[dict[str, Any]] = []
+    total_cost = ZERO
+    total_market = ZERO
+    incomplete = False
+    for (account, commodity, cost_currency), lots in groups.items():
+        units = sum((lot.units for lot in lots), ZERO)
+        if units == 0:
+            continue
+        cost_basis_native = sum(
+            (lot.units * (lot.cost_number or ZERO) for lot in lots), ZERO
+        )
+
+        cost_basis = _converted_total(lots, cost_converter)
+        market_value = _converted_total(lots, market_converter)
+        gain = (
+            market_value - cost_basis
+            if market_value is not None and cost_basis is not None
+            else None
+        )
+        gain_percent = (
+            (gain / abs(cost_basis) * 100).quantize(Decimal("0.01"))
+            if gain is not None and cost_basis
+            else None
+        )
+        price = (
+            snapshot.prices.rate(commodity, cost_currency, as_of)
+            if commodity != cost_currency
+            else None
+        )
+        if cost_basis is None or market_value is None:
+            incomplete = True
+        if cost_basis is not None:
+            total_cost += cost_basis
+        if market_value is not None:
+            total_market += market_value
+        rows.append(
+            {
+                "account": account,
+                "commodity": commodity,
+                "units": dec_str(units),
+                "cost_currency": cost_currency,
+                "average_cost": _round6(cost_basis_native / units),
+                "price": _round6(price[0]) if price else None,
+                "price_date": price[1].isoformat() if price else None,
+                "cost_basis": dec_str(cost_basis) if cost_basis is not None else None,
+                "market_value": (
+                    dec_str(market_value) if market_value is not None else None
+                ),
+                "gain": dec_str(gain) if gain is not None else None,
+                "gain_percent": (
+                    dec_str(gain_percent) if gain_percent is not None else None
+                ),
+                "lots": [
+                    {
+                        "units": dec_str(lot.units),
+                        "cost_per_unit": dec_str(lot.cost_number or ZERO),
+                    }
+                    for lot in sorted(lots, key=lambda lot: lot.cost_number or ZERO)
+                ],
+                "_sort": market_value,
+            }
+        )
+    rows.sort(
+        key=lambda r: (
+            r["_sort"] is None,
+            -r["_sort"] if r["_sort"] is not None else ZERO,
+            r["account"],
+            r["commodity"],
+        )
+    )
+    for row in rows:
+        del row["_sort"]
+    total_gain = total_market - total_cost
+    warnings = {
+        **cost_converter.warnings,
+        **market_converter.warnings,
+    }
+    return {
+        "snapshot_id": snapshot.snapshot_id,
+        "as_of": as_of.isoformat(),
+        "currency": currency,
+        "rows": rows,
+        "totals": {
+            "cost_basis": dec_str(total_cost),
+            "market_value": dec_str(total_market),
+            "gain": dec_str(total_gain),
+            "gain_percent": (
+                dec_str((total_gain / abs(total_cost) * 100).quantize(Decimal("0.01")))
+                if total_cost
+                else None
+            ),
+            "currency": currency,
+            "incomplete": incomplete,
+        },
+        "warnings": [w.as_dict() for w in warnings.values()],
+    }
+
+
 # ---------------------------------------------------------------------------
 # Journal
 # ---------------------------------------------------------------------------

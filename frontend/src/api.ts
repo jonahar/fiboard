@@ -3,6 +3,8 @@ import type { components } from "./api-types";
 export type Status = components["schemas"]["StatusModel"];
 export type BalanceSheet = components["schemas"]["BalanceSheetModel"];
 export type IncomeStatement = components["schemas"]["IncomeStatementModel"];
+export type Holdings = components["schemas"]["HoldingsModel"];
+export type HoldingRow = components["schemas"]["HoldingRowModel"];
 export type Journal = components["schemas"]["JournalModel"];
 export type Transaction = components["schemas"]["TransactionModel"];
 export type TreeNode = components["schemas"]["TreeNodeModel"];
@@ -37,6 +39,8 @@ export const api = {
     getJson<BalanceSheet>(`/api/v1/reports/balance-sheet${qs(p)}`),
   incomeStatement: (p: { from?: string; to?: string; conversion: string; currency?: string }) =>
     getJson<IncomeStatement>(`/api/v1/reports/income-statement${qs(p)}`),
+  holdings: (p: { as_of?: string; currency?: string }) =>
+    getJson<Holdings>(`/api/v1/reports/holdings${qs(p)}`),
   journal: (p: {
     account?: string;
     tag?: string;

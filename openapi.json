@@ -314,6 +314,69 @@
         }
       }
     },
+    "/api/v1/reports/holdings": {
+      "get": {
+        "summary": "Get Holdings",
+        "operationId": "get_holdings_api_v1_reports_holdings_get",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Currency"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HoldingsModel"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/journal": {
       "get": {
         "summary": "Get Journal",
@@ -731,6 +794,182 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HoldingLotModel": {
+        "properties": {
+          "units": {
+            "type": "string",
+            "title": "Units"
+          },
+          "cost_per_unit": {
+            "type": "string",
+            "title": "Cost Per Unit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "units",
+          "cost_per_unit"
+        ],
+        "title": "HoldingLotModel"
+      },
+      "HoldingRowModel": {
+        "properties": {
+          "account": {
+            "type": "string",
+            "title": "Account"
+          },
+          "commodity": {
+            "type": "string",
+            "title": "Commodity"
+          },
+          "units": {
+            "type": "string",
+            "title": "Units"
+          },
+          "cost_currency": {
+            "type": "string",
+            "title": "Cost Currency"
+          },
+          "average_cost": {
+            "type": "string",
+            "title": "Average Cost"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "price_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Date"
+          },
+          "cost_basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Basis"
+          },
+          "market_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Value"
+          },
+          "gain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain"
+          },
+          "gain_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain Percent"
+          },
+          "lots": {
+            "items": {
+              "$ref": "#/components/schemas/HoldingLotModel"
+            },
+            "type": "array",
+            "title": "Lots"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account",
+          "commodity",
+          "units",
+          "cost_currency",
+          "average_cost",
+          "price",
+          "price_date",
+          "cost_basis",
+          "market_value",
+          "gain",
+          "gain_percent",
+          "lots"
+        ],
+        "title": "HoldingRowModel"
+      },
+      "HoldingsModel": {
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "title": "Snapshot Id"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/HoldingRowModel"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "totals": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Totals"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/WarningModel"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "as_of",
+          "currency",
+          "rows",
+          "totals",
+          "warnings"
+        ],
+        "title": "HoldingsModel"
       },
       "IncomeStatementModel": {
         "properties": {

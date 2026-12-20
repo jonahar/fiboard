@@ -90,6 +90,35 @@ class IncomeStatementModel(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class HoldingLotModel(BaseModel):
+    units: str
+    cost_per_unit: str
+
+
+class HoldingRowModel(BaseModel):
+    account: str
+    commodity: str
+    units: str
+    cost_currency: str
+    average_cost: str
+    price: str | None
+    price_date: str | None
+    cost_basis: str | None
+    market_value: str | None
+    gain: str | None
+    gain_percent: str | None
+    lots: list[HoldingLotModel]
+
+
+class HoldingsModel(BaseModel):
+    snapshot_id: str
+    as_of: str
+    currency: str
+    rows: list[HoldingRowModel]
+    totals: dict[str, Any]
+    warnings: list[WarningModel]
+
+
 class CostModel(BaseModel):
     amount: str
     currency: str

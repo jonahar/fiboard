@@ -26,6 +26,13 @@ export function formatUnits(amount: string, commodity: string): string {
   return `${text} ${commodity}`;
 }
 
+export function formatPercent(amount: string | null | undefined): string {
+  if (amount === null || amount === undefined) return "—";
+  const value = Number(amount);
+  if (!Number.isFinite(value)) return amount;
+  return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
+}
+
 export function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }

@@ -106,6 +106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/holdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Holdings */
+        get: operations["get_holdings_api_v1_reports_holdings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/journal": {
         parameters: {
             query?: never;
@@ -216,6 +233,57 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HoldingLotModel */
+        HoldingLotModel: {
+            /** Units */
+            units: string;
+            /** Cost Per Unit */
+            cost_per_unit: string;
+        };
+        /** HoldingRowModel */
+        HoldingRowModel: {
+            /** Account */
+            account: string;
+            /** Commodity */
+            commodity: string;
+            /** Units */
+            units: string;
+            /** Cost Currency */
+            cost_currency: string;
+            /** Average Cost */
+            average_cost: string;
+            /** Price */
+            price: string | null;
+            /** Price Date */
+            price_date: string | null;
+            /** Cost Basis */
+            cost_basis: string | null;
+            /** Market Value */
+            market_value: string | null;
+            /** Gain */
+            gain: string | null;
+            /** Gain Percent */
+            gain_percent: string | null;
+            /** Lots */
+            lots: components["schemas"]["HoldingLotModel"][];
+        };
+        /** HoldingsModel */
+        HoldingsModel: {
+            /** Snapshot Id */
+            snapshot_id: string;
+            /** As Of */
+            as_of: string;
+            /** Currency */
+            currency: string;
+            /** Rows */
+            rows: components["schemas"]["HoldingRowModel"][];
+            /** Totals */
+            totals: {
+                [key: string]: unknown;
+            };
+            /** Warnings */
+            warnings: components["schemas"]["WarningModel"][];
         };
         /** IncomeStatementModel */
         IncomeStatementModel: {
@@ -540,6 +608,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IncomeStatementModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_holdings_api_v1_reports_holdings_get: {
+        parameters: {
+            query?: {
+                as_of?: string | null;
+                currency?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoldingsModel"];
                 };
             };
             /** @description Validation Error */

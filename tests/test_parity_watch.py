@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from beanlens.core import aggregate_positions, balance_sheet, load_snapshot
+from beanlens.core import aggregate_positions, balance_sheet, holdings, load_snapshot
 from beanlens.service import LedgerService
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
@@ -64,6 +64,24 @@ def test_converted_assets_match_bean_query():
         show_zero=False, show_closed=False,
     )
     assert Decimal(report["totals"]["assets"]) == Decimal(amount)
+
+
+def test_holdings_match_bean_query():
+    rows = bean_query(
+        FIXTURES / "multi.beancount",
+        "SELECT sum(convert(position, 'ILS')) AS mv, sum(cost(position)) AS cost "
+        "WHERE account = 'Assets:Investments:Brokerage' AND date <= 2024-05-02",
+    )
+    mv_amount, mv_currency = rows[0]["mv"].strip().rsplit(" ", 1)
+    cost_amount, cost_currency = rows[0]["cost"].strip().rsplit(" ", 1)
+    assert (mv_currency, cost_currency) == ("ILS", "USD")
+    snapshot = load_snapshot(FIXTURES / "multi.beancount")
+    report = holdings(snapshot, as_of=date(2024, 5, 2), currency="ILS")
+    assert Decimal(report["totals"]["market_value"]) == Decimal(mv_amount)
+    # Cost basis in ILS at the 2024-05-02 USD price of 3.70.
+    assert Decimal(report["totals"]["cost_basis"]) == Decimal(cost_amount) * Decimal(
+        "3.70"
+    )
 
 
 def test_watch_stale_then_reload(tmp_path):

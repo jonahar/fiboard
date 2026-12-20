@@ -9,8 +9,8 @@ import {
 } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, type Status, type Transaction, type TreeNode } from "./api";
-import { formatMoney, formatUnits, todayIso } from "./format";
+import { api, type HoldingRow, type Status, type Transaction, type TreeNode } from "./api";
+import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
 
 const StatusContext = createContext<Status | null>(null);
 const useStatus = () => useContext(StatusContext);
@@ -51,6 +51,12 @@ const incomeRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): ReportSearch => s as ReportSearch,
   component: IncomeStatementPage,
 });
+const holdingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/holdings",
+  validateSearch: (s: Record<string, unknown>): ReportSearch => s as ReportSearch,
+  component: HoldingsPage,
+});
 const warningsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/warnings",
@@ -68,6 +74,7 @@ export const router = createRouter({
     indexRoute,
     balanceRoute,
     incomeRoute,
+    holdingsRoute,
     journalRoute,
     warningsRoute,
   ]),
@@ -107,6 +114,7 @@ function Shell() {
   const nav = [
     { to: "/balance-sheet", label: "Balance Sheet" },
     { to: "/income-statement", label: "Income Statement" },
+    { to: "/holdings", label: "Holdings" },
     { to: "/journal", label: "Journal" },
   ] as const;
 
@@ -366,10 +374,12 @@ function ReportControls({
   search,
   onChange,
   dateField,
+  showConversion = true,
 }: {
   search: ReportSearch;
   onChange: (patch: ReportSearch) => void;
   dateField: "as_of" | "range";
+  showConversion?: boolean;
 }) {
   const status = useStatus();
   const conversion = search.conversion ?? "market";
@@ -378,6 +388,7 @@ function ReportControls({
     "rounded-full bg-card px-3 py-1.5 text-sm ring-1 ring-line outline-none focus:ring-accent";
   return (
     <div className="mb-6 flex flex-wrap items-center gap-2">
+      {showConversion && (
       <div className="flex rounded-full bg-card p-1 ring-1 ring-line">
         {(["market", "cost", "units"] as Conversion[]).map((mode) => (
           <button
@@ -391,6 +402,7 @@ function ReportControls({
           </button>
         ))}
       </div>
+      )}
       {conversion !== "units" && (
         <select
           aria-label="Target currency"
@@ -623,6 +635,150 @@ function BalanceSheetPage() {
               </p>
             </Card>
           </AccountSections>
+        </>
+      )}
+    </>
+  );
+}
+
+function GainCell({ row, currency }: { row: HoldingRow; currency: string }) {
+  const negative = row.gain !== null && Number(row.gain) < 0;
+  return (
+    <span className={row.gain === null ? "" : negative ? "text-error-ink" : "text-accent"}>
+      {formatMoney(row.gain, currency)}
+      {row.gain_percent !== null && (
+        <span className="ml-1.5 text-xs">{formatPercent(row.gain_percent)}</span>
+      )}
+    </span>
+  );
+}
+
+function HoldingsPage() {
+  const search = holdingsRoute.useSearch();
+  const navigate = useNavigate({ from: holdingsRoute.fullPath });
+  const status = useStatus();
+  const currency = search.currency ?? status?.default_currency;
+  const query = useQuery({
+    queryKey: ["holdings", search, status?.snapshot_id],
+    queryFn: () => api.holdings({ as_of: search.as_of, currency }),
+    enabled: !!status,
+  });
+  const data = query.data;
+  const totals = (data?.totals ?? {}) as Record<string, string | boolean | null>;
+  const th = "pb-2 text-right font-medium text-muted first:text-left";
+  const td = "tabular py-2 text-right align-top";
+  return (
+    <>
+      <h1 className="mb-4 text-xl font-semibold">Holdings</h1>
+      <ReportControls
+        search={search}
+        dateField="as_of"
+        showConversion={false}
+        onChange={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }) })}
+      />
+      {query.isLoading && <p className="text-muted">Loading…</p>}
+      {query.isError && <p className="text-error-ink">Failed to load holdings.</p>}
+      {data && (
+        <>
+          <WarningsHint count={data.warnings.length} />
+          <div className="mb-4 grid gap-3 sm:grid-cols-3">
+            <Headline
+              label="Market value"
+              amount={totals.market_value as string}
+              currency={data.currency}
+              accent
+            />
+            <Headline
+              label="Cost basis"
+              amount={totals.cost_basis as string}
+              currency={data.currency}
+            />
+            <Headline
+              label={`Unrealized gain (${formatPercent(totals.gain_percent as string)})`}
+              amount={totals.gain as string}
+              currency={data.currency}
+            />
+          </div>
+          <Card>
+            {data.rows.length === 0 ? (
+              <p className="text-muted">
+                No holdings — no positions with a cost basis as of {data.as_of}.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-line">
+                      <th className={th}>Holding</th>
+                      <th className={th}>Units</th>
+                      <th className={th}>Avg cost</th>
+                      <th className={th}>Price</th>
+                      <th className={th}>Cost basis</th>
+                      <th className={th}>Market value</th>
+                      <th className={th}>Gain</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.rows.map((row) => (
+                      <tr
+                        key={`${row.account}:${row.commodity}:${row.cost_currency}`}
+                        className="border-b border-line/60 last:border-0"
+                      >
+                        <td className="py-2 pr-3 align-top">
+                          <button
+                            className="text-left hover:text-accent"
+                            title={`Journal for ${row.account}`}
+                            onClick={() =>
+                              void navigate({
+                                to: "/journal",
+                                search: { account: row.account },
+                              })
+                            }
+                          >
+                            <span className="font-medium">{row.commodity}</span>
+                            <span className="block text-xs text-muted">{row.account}</span>
+                          </button>
+                          {row.lots.length > 1 && (
+                            <span className="block text-xs text-muted">
+                              {row.lots
+                                .map(
+                                  (lot) =>
+                                    `${formatUnits(lot.units, "").trim()} @ ${formatMoney(lot.cost_per_unit, row.cost_currency)}`,
+                                )
+                                .join(" · ")}
+                            </span>
+                          )}
+                        </td>
+                        <td className={td}>{formatUnits(row.units, "").trim()}</td>
+                        <td className={td}>
+                          {formatMoney(row.average_cost, row.cost_currency)}
+                        </td>
+                        <td className={td}>
+                          {formatMoney(row.price, row.cost_currency)}
+                          {row.price_date && (
+                            <span className="block text-xs text-muted">{row.price_date}</span>
+                          )}
+                        </td>
+                        <td className={td}>{formatMoney(row.cost_basis, data.currency)}</td>
+                        <td className={`${td} font-medium`}>
+                          {formatMoney(row.market_value, data.currency)}
+                        </td>
+                        <td className={td}>
+                          <GainCell row={row} currency={data.currency} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+          <p className="mt-3 text-sm text-muted">
+            Positions with a cost basis, largest market value first. Click a holding to see
+            its account journal.
+            {totals.incomplete === true &&
+              " Some rows could not be valued and are excluded from the totals."}
+          </p>
         </>
       )}
     </>

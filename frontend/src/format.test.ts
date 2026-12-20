@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatMoney, formatUnits } from "./format";
+import { formatMoney, formatPercent, formatUnits } from "./format";
 
 describe("formatMoney", () => {
   it("formats decimal strings with currency", () => {
@@ -7,6 +7,14 @@ describe("formatMoney", () => {
   });
   it("renders null as a dash", () => {
     expect(formatMoney(null, "USD")).toBe("—");
+  });
+});
+
+describe("formatPercent", () => {
+  it("signs gains, keeps losses, dashes null", () => {
+    expect(formatPercent("32.92")).toBe("+32.9%");
+    expect(formatPercent("-5")).toBe("-5.0%");
+    expect(formatPercent(null)).toBe("—");
   });
 });
 

@@ -13,11 +13,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import __version__
-from .core import balance_sheet, income_statement, journal
+from .core import balance_sheet, holdings, income_statement, journal
 from .models import (
     AccountsModel,
     BalanceSheetModel,
     DiagnosticsModel,
+    HoldingsModel,
     IncomeStatementModel,
     JournalModel,
     StatusModel,
@@ -119,6 +120,17 @@ def create_app(service: LedgerService) -> FastAPI:
         )
         result["from_"] = result.pop("from")
         return result
+
+    @app.get("/api/v1/reports/holdings", response_model=HoldingsModel)
+    def get_holdings(
+        as_of: date | None = None,
+        currency: str | None = None,
+    ) -> dict:
+        return holdings(
+            service.snapshot,
+            as_of=as_of or date.today(),
+            currency=currency or service.snapshot.default_currency,
+        )
 
     @app.get("/api/v1/journal", response_model=JournalModel)
     def get_journal(
