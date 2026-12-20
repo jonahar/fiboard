@@ -436,11 +436,16 @@ def prune_tree(
     return [node for node in nodes if keep(node) or node.children]
 
 
-def serialize_node(node: TreeNode, converter: Converter) -> dict[str, Any]:
+CREDIT_ROOTS = {"Liabilities", "Equity", "Income"}
+
+
+def serialize_node(node: TreeNode, converter: Converter, sign: int = 1) -> dict[str, Any]:
+    if node.account in CREDIT_ROOTS:
+        sign = -1
     return {
         "account": node.account,
         "name": node.account.rsplit(":", 1)[-1],
-        "total": dec_str(node.total) if node.total is not None else None,
+        "total": dec_str(sign * node.total) if node.total is not None else None,
         "currency": converter.target if converter.mode != "units" else None,
         "incomplete": node.incomplete,
         "units": [
@@ -449,7 +454,7 @@ def serialize_node(node: TreeNode, converter: Converter) -> dict[str, Any]:
             if amount != 0
         ],
         "children": [
-            serialize_node(child, converter)
+            serialize_node(child, converter, sign)
             for child in sorted(node.children.values(), key=lambda c: c.account)
         ],
     }
@@ -496,10 +501,17 @@ def balance_sheet(
         snapshot.transactions, date_to=as_of, roots=("Income", "Expenses")
     )
     income_signed, income_incomplete = _signed_total(income_by_account, converter)
-    totals: dict[str, Any] = {}
+    present = {node.account for node in tree}
+    for root in roots:
+        if root not in present:
+            empty = TreeNode(account=root)
+            empty.total = None if mode == "units" else ZERO
+            tree.append(empty)
+    tree.sort(key=lambda n: roots.index(n.account))
     signed: dict[str, Decimal | None] = {}
-    for node in tree:
-        signed[node.account] = node.total
+    for root in roots:
+        subset = {a: p for a, p in by_account.items() if a.split(":", 1)[0] == root}
+        signed[root], _ = _signed_total(subset, converter)
     assets = signed.get("Assets")
     liabilities = signed.get("Liabilities")
     equity = signed.get("Equity")
@@ -544,7 +556,17 @@ def income_statement(
         tree, show_zero=show_zero, show_closed=show_closed,
         closed=snapshot.accounts_closed, as_of=date_to,
     )
-    signed = {node.account: node.total for node in tree}
+    present = {node.account for node in tree}
+    for root in roots:
+        if root not in present:
+            empty = TreeNode(account=root)
+            empty.total = None if mode == "units" else ZERO
+            tree.append(empty)
+    tree.sort(key=lambda n: roots.index(n.account))
+    signed = {}
+    for root in roots:
+        subset = {a: p for a, p in by_account.items() if a.split(":", 1)[0] == root}
+        signed[root], _ = _signed_total(subset, converter)
     income = signed.get("Income")
     expenses = signed.get("Expenses")
     net = None

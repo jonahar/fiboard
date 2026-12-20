@@ -9,7 +9,10 @@ sheet**, an **income statement**, and a fast **journal explorer** with
 drill-down by account and tag. It is read-only: your ledger file stays the
 source of truth, and Beanlens never modifies it.
 
-> **Status: early development.** The core MVP is being built in slices.
+![Beanlens balance sheet](docs/assets/screenshot.png)
+
+> **Status: early development.** The read-only MVP (balance sheet, income
+> statement, journal explorer) works against fixture and real ledgers.
 > There is no PyPI release, Docker image, or password login yet — those are
 > planned. Today you run Beanlens from source (see below).
 

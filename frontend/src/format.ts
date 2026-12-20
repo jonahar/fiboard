@@ -1,0 +1,31 @@
+/** Display formatting. Amounts arrive as decimal strings; parsing to
+ * number happens only here, for presentation, never for math that feeds
+ * back into totals. */
+
+export function formatMoney(amount: string | null | undefined, currency: string | null): string {
+  if (amount === null || amount === undefined) return "—";
+  const value = Number(amount);
+  if (!Number.isFinite(value)) return amount;
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: currency ?? "USD",
+      currencyDisplay: "narrowSymbol",
+      maximumFractionDigits: 2,
+    }).format(value);
+  } catch {
+    return `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${currency ?? ""}`.trim();
+  }
+}
+
+export function formatUnits(amount: string, commodity: string): string {
+  const value = Number(amount);
+  const text = Number.isFinite(value)
+    ? value.toLocaleString(undefined, { maximumFractionDigits: 6 })
+    : amount;
+  return `${text} ${commodity}`;
+}
+
+export function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
