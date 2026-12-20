@@ -10,3 +10,4 @@ src/beanlens/static/
 *.egg-info/
 dist/
 .DS_Store
+frontend/*.tsbuildinfo

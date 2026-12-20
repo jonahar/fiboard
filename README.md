@@ -133,7 +133,8 @@ frontend typecheck/tests/build, and the OpenAPI client drift check.
   workflows; optional single-password login and a Docker image for server
   deployment; PyPI release.
 - **Later:** saved views, BQL query console, declarative + Python +
-  custom-frontend extensions with a versioned SDK, and — as its own
+  custom-frontend extensions with a versioned SDK (seams and draft
+  design in [docs/extensions.md](docs/extensions.md)), and — as its own
   design project — editing/import.
 
 ## Contributing
