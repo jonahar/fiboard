@@ -1,0 +1,54 @@
+option "title" "Multi-Currency Fixture"
+option "operating_currency" "ILS"
+option "operating_currency" "USD"
+
+2024-01-01 open Assets:Bank:Checking ILS
+2024-01-01 open Assets:Bank:USD USD
+2024-01-01 open Assets:Investments:Brokerage
+2024-01-01 open Liabilities:CreditCard ILS
+2024-01-01 open Equity:Opening-Balances
+2024-01-01 open Income:Salary ILS
+2024-01-01 open Income:Investments:Gains
+2024-01-01 open Expenses:Food ILS
+2024-01-01 open Expenses:Travel EUR,ILS
+
+2024-01-01 * "Opening balances"
+  Assets:Bank:Checking        50000.00 ILS
+  Assets:Bank:USD              2000.00 USD
+  Equity:Opening-Balances
+
+2024-01-10 price USD 3.60 ILS
+2024-01-10 price EUR 3.95 ILS
+
+2024-02-01 * "Broker" "Buy ACME" #investing
+  Assets:Investments:Brokerage    10 ACME {100.00 USD}
+  Assets:Bank:USD
+
+2024-03-01 * "Broker" "Buy more ACME" #investing
+  Assets:Investments:Brokerage    5 ACME {120.00 USD}
+  Assets:Bank:USD
+
+2024-03-15 price ACME 130.00 USD
+2024-03-15 price USD 3.65 ILS
+
+2024-04-01 * "Employer" "April salary" #work
+  Assets:Bank:Checking        18000.00 ILS
+  Income:Salary
+
+2024-04-05 * "Market" "Groceries" #groceries
+  receipt: "market-2024-04-05.pdf"
+  Expenses:Food                 450.00 ILS
+  Liabilities:CreditCard
+
+2024-04-20 * "Hotel" "Lisbon stay" #travel ^lisbon-2024
+  Expenses:Travel               300.00 EUR
+  Liabilities:CreditCard      -1185.00 ILS @@ 300.00 EUR
+
+2024-05-01 * "Broker" "Sell ACME" #investing
+  Assets:Investments:Brokerage   -4 ACME {100.00 USD} @ 140.00 USD
+  Assets:Bank:USD                 560.00 USD
+  Income:Investments:Gains
+
+2024-05-02 price ACME 145.00 USD
+2024-05-02 price USD 3.70 ILS
+2024-05-02 price EUR 4.00 ILS

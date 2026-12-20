@@ -1,0 +1,103 @@
+# ADR 0001: Conversion and valuation semantics
+
+Status: accepted, December 2026.
+
+Report math is the product. This ADR pins down what every number in
+Beanlens means, so the UI, the API, and future extensions cannot drift
+apart. If a case is not covered here, Beanlens must fail loudly
+(diagnostic + incomplete total), never guess.
+
+## Amounts and positions
+
+- All money is `Decimal` end to end. The JSON API carries amounts as
+  decimal strings. Floats never represent money.
+- A *position* is (units, commodity, optional cost). Cost is the per-unit
+  acquisition price and its currency, as booked by Beancount. Beanlens
+  aggregates postings into positions; it never re-books lots. Booking
+  method behavior (FIFO, STRICT, etc.) is whatever Beancount applied when
+  loading the ledger.
+- Signed convention follows Beancount postings: debits positive, credits
+  negative. Reports present liability/equity/income magnitudes as
+  positive numbers in totals, with the accounting identity stated in the
+  API response.
+
+## Conversion modes
+
+Every report request names a mode and (except for units) a target
+currency. The mode is always visible in the UI and present in the URL.
+
+- **units** — no conversion. Each account node lists raw positions per
+  commodity. There is no single total; totals are per-commodity.
+- **cost** — a position is valued at `units × cost` in the cost currency,
+  then converted to the target currency at the valuation date. Positions
+  without cost (plain currency holdings) are valued at face amount and
+  converted. This answers "what did I put in, in today's target
+  currency terms" — FX movement on the cost basis is included, market
+  movement of the asset is not.
+- **market** — a position is valued at `units × price` where price is
+  looked up as of the valuation date (below), then converted to the
+  target currency. Currency positions convert at the FX rate as of the
+  valuation date.
+
+The default target currency is the ledger's first `operating_currency`.
+Conversion choices offered are the operating currencies plus any currency
+appearing in price directives.
+
+## Price lookup
+
+- Prices come from Beancount `price` directives in the loaded ledger
+  (including plugin-generated ones). No external price fetching.
+- For a valuation date D, the price of commodity C in currency X is the
+  latest directive dated ≤ D. Directives after D are never used
+  (no look-ahead).
+- If no direct C→X price exists, Beanlens searches the price graph:
+  inverse rates (X→C) and cross rates through intermediate currencies
+  (e.g. ACME→USD→EUR), using each leg's latest price ≤ D. The path used
+  is reported in warnings when it is not direct.
+- **Missing price:** the position cannot be valued. It is excluded from
+  the numeric total, the total is flagged `incomplete: true`, and a
+  warning names the commodity, account, and valuation date. Excluding
+  silently would produce a confident wrong number; that is the one
+  failure mode this project refuses.
+- **Stale price:** if the newest usable price is more than 30 days older
+  than the valuation date, the value is used but a stale-price warning
+  names the commodity and the price date. 30 days is a reporting
+  threshold, not a correctness claim.
+
+## Dates and periods
+
+- Balance sheet `as_of` is inclusive: all entries dated ≤ `as_of`.
+  Valuation date = `as_of`.
+- Income statement period is inclusive at both ends: entries with
+  `from ≤ date ≤ to`. Valuation date for conversion = `to`.
+  (Income converted at period-end rates is a deliberate, documented
+  simplification; per-transaction-date conversion may be added as an
+  explicit mode later, never as a silent change.)
+- The balance sheet includes a net-income line (income minus expenses,
+  all entries ≤ `as_of`) so that
+  `assets = liabilities + equity + net income` holds even when the
+  ledger has not been closed into equity.
+
+## Snapshots and invalidation
+
+- A snapshot is one load of the ledger: entries, errors, options, and the
+  set of files read (main file + includes discovered from entry/error
+  origins + `beanlens.toml`). Its ID is a hash of those files' contents
+  plus the effective config.
+- Every API response carries `snapshot_id`. A report and its journal
+  drill-down computed from the same snapshot always agree.
+- File watching is stat-based polling of the snapshot's file set. When
+  any file's mtime/size changes, status reports `stale: true` and the UI
+  shows a Refresh button. Reload happens only on explicit user action
+  (or process start). A reload that produces load errors still replaces
+  the snapshot and surfaces the errors as diagnostics; it never keeps
+  serving the old numbers as if current.
+
+## Errors
+
+- Beancount load errors (parse errors, plugin failures, balance
+  assertion failures, invalid directives) are diagnostics with severity,
+  message, and source file/line where available. The app still serves
+  reports from whatever entries loaded, with the diagnostics visible.
+- Invalid `beanlens.toml` is a diagnostic; defaults apply, but the
+  diagnostic says so explicitly.

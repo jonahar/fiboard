@@ -1,0 +1,138 @@
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from beanlens.core import balance_sheet, income_statement, journal, load_snapshot
+
+FIXTURES = Path(__file__).parent.parent / "fixtures"
+
+
+@pytest.fixture(scope="module")
+def minimal():
+    return load_snapshot(FIXTURES / "minimal.beancount")
+
+
+@pytest.fixture(scope="module")
+def multi():
+    return load_snapshot(FIXTURES / "multi.beancount")
+
+
+def test_minimal_loads_clean(minimal):
+    assert minimal.diagnostics() == []
+    assert minimal.default_currency == "USD"
+    assert len(minimal.transactions) == 5
+
+
+def test_balance_sheet_minimal(minimal):
+    report = balance_sheet(
+        minimal, as_of=date(2024, 12, 31), mode="market", currency="USD",
+        show_zero=False, show_closed=False,
+    )
+    totals = report["totals"]
+    # Checking 13500, credit card -204.50, opening equity 10000,
+    # net income 5000 - 120.50 - 1500 - 84 = 3295.50
+    assert Decimal(totals["assets"]) == Decimal("13500")
+    assert Decimal(totals["liabilities"]) == Decimal("204.5")
+    assert Decimal(totals["equity"]) == Decimal("10000")
+    assert Decimal(totals["net_income"]) == Decimal("3295.5")
+    assert (
+        Decimal(totals["assets"])
+        == Decimal(totals["liabilities"])
+        + Decimal(totals["equity"])
+        + Decimal(totals["net_income"])
+    )
+
+
+def test_balance_sheet_as_of_excludes_future(minimal):
+    report = balance_sheet(
+        minimal, as_of=date(2024, 1, 31), mode="market", currency="USD",
+        show_zero=False, show_closed=False,
+    )
+    assert Decimal(report["totals"]["assets"]) == Decimal("15000")
+    assert Decimal(report["totals"]["net_income"]) == Decimal("4879.5")
+
+
+def test_income_statement_minimal(minimal):
+    report = income_statement(
+        minimal, date_from=date(2024, 1, 1), date_to=date(2024, 12, 31),
+        mode="market", currency="USD", show_zero=False, show_closed=False,
+    )
+    assert Decimal(report["totals"]["income"]) == Decimal("5000")
+    assert Decimal(report["totals"]["expenses"]) == Decimal("1704.5")
+    assert Decimal(report["totals"]["net"]) == Decimal("3295.5")
+
+
+def test_multi_market_conversion_cross_rate(multi):
+    report = balance_sheet(
+        multi, as_of=date(2024, 12, 31), mode="market", currency="ILS",
+        show_zero=False, show_closed=False,
+    )
+    # ACME: 11 units left (10+5-4) at 145 USD, USD/ILS 3.70 -> 11*145*3.7 = 5901.50
+    # Checking 68000 ILS; USD bank: 2000-1000-600+560 = 960 USD -> 3552 ILS
+    # Assets = 68000 + 3552 + 5901.50 = 77453.50
+    assert Decimal(report["totals"]["assets"]) == Decimal("77453.5")
+    assert any(w["kind"] == "cross-rate" for w in report["warnings"])
+
+
+def test_multi_cost_mode(multi):
+    report = balance_sheet(
+        multi, as_of=date(2024, 12, 31), mode="cost", currency="ILS",
+        show_zero=False, show_closed=False,
+    )
+    # ACME lots: 6 @100 + 5 @120 = 1200 USD cost -> *3.70 = 4440 ILS
+    # Assets = 68000 + 3552 + 4440 = 75992
+    assert Decimal(report["totals"]["assets"]) == Decimal("75992")
+
+
+def test_units_mode_has_no_total(multi):
+    report = balance_sheet(
+        multi, as_of=date(2024, 12, 31), mode="units", currency="ILS",
+        show_zero=False, show_closed=False,
+    )
+    assert report["totals"]["assets"] is None
+    assets = next(s for s in report["sections"] if s["account"] == "Assets")
+    units = {u["commodity"]: Decimal(u["amount"]) for u in assets["units"]}
+    assert units["ACME"] == Decimal("11")
+    assert units["ILS"] == Decimal("68000")
+
+
+def test_missing_price_is_incomplete_not_silent(multi):
+    # Before any ACME price directive (first is 2024-03-15), market value
+    # of ACME is unknown and must be flagged, not zeroed.
+    report = balance_sheet(
+        multi, as_of=date(2024, 2, 15), mode="market", currency="ILS",
+        show_zero=False, show_closed=False,
+    )
+    assert report["totals"]["incomplete"] is True
+    assert any(w["kind"] == "missing-price" for w in report["warnings"])
+
+
+def test_journal_filters(multi):
+    by_tag = journal(multi, tag="travel")
+    assert by_tag["total"] == 1
+    assert by_tag["transactions"][0]["payee"] == "Hotel"
+
+    by_account = journal(multi, account="Assets:Investments")
+    assert by_account["total"] == 3
+
+    by_text = journal(multi, query="lisbon")
+    assert by_text["total"] == 1
+
+    by_date = journal(multi, date_from=date(2024, 4, 1), date_to=date(2024, 4, 30))
+    assert by_date["total"] == 3
+
+
+def test_journal_detail_fields(multi):
+    result = journal(multi, tag="groceries")
+    txn = result["transactions"][0]
+    assert txn["meta"]["receipt"] == "market-2024-04-05.pdf"
+    assert txn["tags"] == ["groceries"]
+
+
+def test_broken_ledger_diagnostics():
+    snapshot = load_snapshot(FIXTURES / "broken.beancount")
+    diagnostics = snapshot.diagnostics()
+    assert len(diagnostics) >= 1
+    assert any("balance" in d.message.lower() for d in diagnostics)

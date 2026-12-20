@@ -1,0 +1,144 @@
+# Beanlens
+
+A modern, local-first web UI for [Beancount](https://beancount.github.io/docs/)
+ledgers.
+
+Beanlens runs against a ledger file on your own machine — no accounts, no
+cloud, no telemetry — and gives you three things done well: a **balance
+sheet**, an **income statement**, and a fast **journal explorer** with
+drill-down by account and tag. It is read-only: your ledger file stays the
+source of truth, and Beanlens never modifies it.
+
+> **Status: early development.** The core MVP is being built in slices.
+> There is no PyPI release, Docker image, or password login yet — those are
+> planned. Today you run Beanlens from source (see below).
+
+## What Beanlens is / isn't
+
+**Is:**
+
+- A read-only reporting UI for standard Beancount 3 ledgers, including
+  ledgers that use Beancount plugins.
+- Explicit about money: conversion mode (market / cost / units) and target
+  currency are always visible, amounts are decimal-exact end to end, and
+  missing or stale prices are surfaced as warnings — never silently
+  absorbed into a total.
+- Linkable: date, currency, conversion mode, and journal filters live in
+  the URL, so every view can be bookmarked or shared.
+- Fava-style reload: Beanlens watches your ledger files and shows a
+  "Ledger changed — Refresh" button when they change. It never reloads
+  under you.
+
+**Isn't (yet):**
+
+- An editor. No write-back, no statement import.
+- A Fava clone. Feature parity is not the goal; three jobs done well, then
+  growth in slices.
+- Multi-user or hosted. Single user, localhost by default.
+
+## Quickstart
+
+From source (requires Python ≥ 3.11, [uv](https://docs.astral.sh/uv/), and
+Node ≥ 20 for the one-time frontend build):
+
+```bash
+git clone https://github.com/jonahar/beanlens.git
+cd beanlens
+./scripts/build-frontend.sh   # builds the web UI into the Python package
+uv run beanlens path/to/your-ledger.beancount
+```
+
+Then open <http://127.0.0.1:8765>.
+
+Try it against the bundled example ledger:
+
+```bash
+uv run beanlens fixtures/multi.beancount
+```
+
+A PyPI release (`uvx beanlens …` / `pipx run beanlens …`) is planned once
+the MVP settles; it does not exist yet.
+
+## Configuration
+
+Beanlens reads an optional sidecar file, `beanlens.toml`, next to your main
+ledger file. If it doesn't exist, defaults apply. Exactly three keys are
+supported today, all optional:
+
+```toml
+default_page = "balance-sheet"   # balance-sheet | income-statement | journal
+show_zero_balance_accounts = false
+show_closed_accounts = false
+```
+
+Invalid config is reported as a diagnostic in the UI rather than silently
+ignored. `--config <path>` overrides discovery. Secrets never go in this
+file.
+
+## Architecture
+
+```
+Ledger files ──▶ Python core ──▶ versioned JSON API ──▶ React SPA
+                 Beancount 3 as    snapshot ID on        Calm design,
+                 a library behind  every response        URL state
+                 an adapter
+```
+
+- **Backend:** Python, FastAPI + Pydantic. Beancount itself does parsing,
+  booking, balancing, plugins, and validation — Beanlens never
+  reimplements Beancount semantics. Money crosses the API as decimal
+  strings, never floats.
+- **Frontend:** React + TypeScript + Vite, TanStack Router/Query/Virtual,
+  Tailwind design tokens. The TypeScript API client types are generated
+  from the backend's OpenAPI schema; a check script fails on drift.
+- **Snapshot consistency:** every API response carries the ID of the
+  ledger snapshot it was computed from, so a report and its drill-down
+  always agree.
+- **Conversion semantics** (cost vs. market vs. units, price lookup,
+  missing/stale handling, period boundaries) are specified in
+  [docs/adr/0001-conversion-semantics.md](docs/adr/0001-conversion-semantics.md).
+
+## Development
+
+```bash
+uv sync                      # backend + dev dependencies
+cd frontend && npm install   # frontend dependencies
+```
+
+Run the backend with a fixture ledger and the frontend dev server (which
+proxies `/api` to the backend):
+
+```bash
+uv run beanlens fixtures/multi.beancount --port 8765
+cd frontend && npm run dev
+```
+
+Checks (all of them, as CI runs):
+
+```bash
+./scripts/check.sh
+```
+
+That runs backend tests (`pytest`), lint (`ruff`), typecheck (`mypy`),
+frontend typecheck/tests/build, and the OpenAPI client drift check.
+
+## Roadmap
+
+- **Now:** read-only MVP — balance sheet, income statement, journal
+  explorer, conversion controls, diagnostics, file-watch refresh.
+- **Next:** holdings/commodities/prices basics, documents, error
+  workflows; optional single-password login and a Docker image for server
+  deployment; PyPI release.
+- **Later:** saved views, BQL query console, declarative + Python +
+  custom-frontend extensions with a versioned SDK, and — as its own
+  design project — editing/import.
+
+## Contributing
+
+Issues and pull requests are welcome. Please keep changes slice-sized,
+include tests, and make `./scripts/check.sh` pass. For anything touching
+report math, add a fixture ledger case and state the expected numbers.
+
+## License
+
+[MIT](LICENSE)

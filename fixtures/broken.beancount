@@ -1,0 +1,16 @@
+option "title" "Broken Fixture"
+option "operating_currency" "USD"
+
+2024-01-01 open Assets:Bank USD
+2024-01-01 open Equity:Opening-Balances USD
+2024-01-01 open Expenses:Food USD
+
+2024-01-01 * "Opening"
+  Assets:Bank       1000.00 USD
+  Equity:Opening-Balances
+
+2024-01-10 * "Groceries"
+  Expenses:Food      50.00 USD
+  Assets:Bank
+
+2024-02-01 balance Assets:Bank  9999.00 USD

@@ -1,0 +1,687 @@
+"""Ledger core: Beancount adapter, conversion, reports, journal.
+
+All Beancount-specific types are confined to this module. The rest of the
+app sees plain dataclasses/dicts with Decimal amounts. Semantics follow
+docs/adr/0001-conversion-semantics.md.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from collections import defaultdict, deque
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+os.environ.setdefault("BEANCOUNT_DISABLE_LOAD_CACHE", "1")
+
+from beancount import loader  # noqa: E402
+from beancount.core import data  # noqa: E402
+
+STALE_PRICE_DAYS = 30
+ZERO = Decimal(0)
+
+
+def dec_str(value: Decimal) -> str:
+    """Decimal to plain string, no exponent, no trailing-zero noise beyond scale."""
+    return format(value.normalize(), "f")
+
+
+@dataclass
+class Diagnostic:
+    severity: str  # "error" | "warning"
+    kind: str
+    message: str
+    filename: str | None = None
+    lineno: int | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "severity": self.severity,
+            "kind": self.kind,
+            "message": self.message,
+            "filename": self.filename,
+            "lineno": self.lineno,
+        }
+
+
+@dataclass
+class Position:
+    units: Decimal
+    commodity: str
+    cost_number: Decimal | None = None
+    cost_currency: str | None = None
+
+
+class PriceBook:
+    """Latest-price lookup with inverse/cross rates, no look-ahead."""
+
+    def __init__(self, entries: list[Any]) -> None:
+        self._prices: dict[tuple[str, str], list[tuple[date, Decimal]]] = defaultdict(list)
+        self.currencies: set[str] = set()
+        for entry in entries:
+            if (
+                isinstance(entry, data.Price)
+                and entry.amount is not None
+                and entry.amount.number is not None
+            ):
+                self._prices[(entry.currency, entry.amount.currency)].append(
+                    (entry.date, entry.amount.number)
+                )
+                self.currencies.add(entry.currency)
+                self.currencies.add(entry.amount.currency)
+        for series in self._prices.values():
+            series.sort()
+        self._cache: dict[tuple[str, str, date], tuple[Decimal, date, list[str]] | None] = {}
+
+    def _direct(self, base: str, quote: str, on: date) -> tuple[Decimal, date] | None:
+        series = self._prices.get((base, quote))
+        if not series:
+            return None
+        best: tuple[date, Decimal] | None = None
+        for price_date, value in series:
+            if price_date <= on:
+                best = (price_date, value)
+            else:
+                break
+        if best is None or best[1] == 0:
+            return None
+        return best[1], best[0]
+
+    def rate(
+        self, base: str, quote: str, on: date
+    ) -> tuple[Decimal, date, list[str]] | None:
+        """Units of `quote` per 1 `base` as of `on`, oldest leg date, path."""
+        if base == quote:
+            return Decimal(1), on, [base]
+        key = (base, quote, on)
+        if key in self._cache:
+            return self._cache[key]
+        # BFS over currency graph; edges are direct or inverse prices.
+        queue: deque[tuple[str, Decimal, date, list[str]]] = deque()
+        queue.append((base, Decimal(1), on, [base]))
+        seen = {base}
+        result: tuple[Decimal, date, list[str]] | None = None
+        while queue and result is None:
+            current, acc, oldest, path = queue.popleft()
+            neighbors = {q for (b, q) in self._prices if b == current} | {
+                b for (b, q) in self._prices if q == current
+            }
+            for nxt in sorted(neighbors):
+                if nxt in seen:
+                    continue
+                direct = self._direct(current, nxt, on)
+                if direct is not None:
+                    leg_rate, leg_date = direct
+                else:
+                    inverse = self._direct(nxt, current, on)
+                    if inverse is None:
+                        continue
+                    leg_rate, leg_date = Decimal(1) / inverse[0], inverse[1]
+                new_acc = acc * leg_rate
+                new_oldest = min(oldest, leg_date)
+                new_path = path + [nxt]
+                if nxt == quote:
+                    result = (new_acc, new_oldest, new_path)
+                    break
+                seen.add(nxt)
+                queue.append((nxt, new_acc, new_oldest, new_path))
+        self._cache[key] = result
+        return result
+
+
+@dataclass
+class ConversionWarning:
+    kind: str  # "missing-price" | "stale-price" | "cross-rate"
+    commodity: str
+    target: str
+    message: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "commodity": self.commodity,
+            "target": self.target,
+            "message": self.message,
+        }
+
+
+class Converter:
+    def __init__(self, prices: PriceBook, mode: str, target: str, on: date) -> None:
+        self.prices = prices
+        self.mode = mode  # "market" | "cost" | "units"
+        self.target = target
+        self.on = on
+        self.warnings: dict[tuple[str, str, str], ConversionWarning] = {}
+
+    def _warn(self, warning: ConversionWarning) -> None:
+        self.warnings.setdefault((warning.kind, warning.commodity, warning.target), warning)
+
+    def _convert_amount(
+        self, amount: Decimal, currency: str
+    ) -> Decimal | None:
+        if currency == self.target:
+            return amount
+        found = self.prices.rate(currency, self.target, self.on)
+        if found is None:
+            self._warn(
+                ConversionWarning(
+                    "missing-price",
+                    currency,
+                    self.target,
+                    f"No price for {currency} in {self.target} on or before {self.on}; "
+                    "affected amounts are excluded from totals.",
+                )
+            )
+            return None
+        rate, leg_date, path = found
+        if len(path) > 2:
+            self._warn(
+                ConversionWarning(
+                    "cross-rate",
+                    currency,
+                    self.target,
+                    f"{currency} converted to {self.target} via {' → '.join(path)}.",
+                )
+            )
+        age = (self.on - leg_date).days
+        if age > STALE_PRICE_DAYS:
+            self._warn(
+                ConversionWarning(
+                    "stale-price",
+                    currency,
+                    self.target,
+                    f"Latest {currency} price is from {leg_date} ({age} days before {self.on}).",
+                )
+            )
+        return amount * rate
+
+    def value(self, position: Position) -> Decimal | None:
+        """Converted value, or None if unvaluable / units mode."""
+        if self.mode == "units":
+            return None
+        if self.mode == "cost" and position.cost_number is not None:
+            base = position.units * position.cost_number
+            return self._convert_amount(base, position.cost_currency or self.target)
+        # market mode, or cost mode without cost basis: face/market value
+        if self.mode == "cost":
+            return self._convert_amount(position.units, position.commodity)
+        return self._convert_amount(position.units, position.commodity)
+
+
+@dataclass
+class Snapshot:
+    ledger_path: Path
+    entries: list[Any]
+    errors: list[Any]
+    options: dict[str, Any]
+    files: list[Path]
+    snapshot_id: str
+    prices: PriceBook = field(init=False)
+    accounts_open: dict[str, date] = field(default_factory=dict)
+    accounts_closed: dict[str, date] = field(default_factory=dict)
+    transactions: list[Any] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.prices = PriceBook(self.entries)
+        for entry in self.entries:
+            if isinstance(entry, data.Open):
+                self.accounts_open.setdefault(entry.account, entry.date)
+            elif isinstance(entry, data.Close):
+                self.accounts_closed[entry.account] = entry.date
+            elif isinstance(entry, data.Transaction):
+                self.transactions.append(entry)
+        self.transactions.sort(key=lambda t: (t.date, t.meta.get("lineno", 0)))
+
+    @property
+    def title(self) -> str:
+        return str(self.options.get("title") or self.ledger_path.name)
+
+    @property
+    def operating_currencies(self) -> list[str]:
+        currencies = self.options.get("operating_currency") or []
+        return list(currencies)
+
+    @property
+    def default_currency(self) -> str:
+        if self.operating_currencies:
+            return self.operating_currencies[0]
+        return "USD"
+
+    def diagnostics(self) -> list[Diagnostic]:
+        result: list[Diagnostic] = []
+        for error in self.errors:
+            source = getattr(error, "source", {}) or {}
+            result.append(
+                Diagnostic(
+                    severity="error",
+                    kind=type(error).__name__,
+                    message=str(getattr(error, "message", error)),
+                    filename=source.get("filename"),
+                    lineno=source.get("lineno"),
+                )
+            )
+        return result
+
+    def file_signatures(self) -> dict[str, tuple[int, int]]:
+        signatures: dict[str, tuple[int, int]] = {}
+        for path in self.files:
+            try:
+                stat = path.stat()
+                signatures[str(path)] = (stat.st_mtime_ns, stat.st_size)
+            except OSError:
+                signatures[str(path)] = (-1, -1)
+        return signatures
+
+
+def load_snapshot(ledger_path: Path, extra_files: list[Path] | None = None) -> Snapshot:
+    entries, errors, options = loader.load_file(str(ledger_path))
+    files: dict[str, Path] = {str(ledger_path): ledger_path}
+    for entry in entries:
+        filename = (getattr(entry, "meta", None) or {}).get("filename")
+        if filename:
+            files.setdefault(filename, Path(filename))
+    for error in errors:
+        filename = (getattr(error, "source", {}) or {}).get("filename")
+        if filename:
+            files.setdefault(filename, Path(filename))
+    for extra in extra_files or []:
+        files.setdefault(str(extra), extra)
+    digest = hashlib.sha256()
+    for path in sorted(files.values(), key=str):
+        digest.update(str(path).encode())
+        try:
+            digest.update(path.read_bytes())
+        except OSError:
+            digest.update(b"<missing>")
+    return Snapshot(
+        ledger_path=ledger_path,
+        entries=list(entries),
+        errors=list(errors),
+        options=dict(options),
+        files=sorted(files.values(), key=str),
+        snapshot_id=digest.hexdigest()[:16],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Aggregation and report trees
+# ---------------------------------------------------------------------------
+
+PositionKey = tuple[str, Decimal | None, str | None]
+
+
+def aggregate_positions(
+    transactions: list[Any],
+    *,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    roots: tuple[str, ...] | None = None,
+) -> dict[str, dict[PositionKey, Decimal]]:
+    by_account: dict[str, dict[PositionKey, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
+    for txn in transactions:
+        if date_from is not None and txn.date < date_from:
+            continue
+        if date_to is not None and txn.date > date_to:
+            continue
+        for posting in txn.postings:
+            account = posting.account
+            if roots is not None and account.split(":", 1)[0] not in roots:
+                continue
+            if posting.units is None or posting.units.number is None:
+                continue
+            cost_number = posting.cost.number if posting.cost else None
+            cost_currency = posting.cost.currency if posting.cost else None
+            key: PositionKey = (posting.units.currency, cost_number, cost_currency)
+            by_account[account][key] += posting.units.number
+    return by_account
+
+
+@dataclass
+class TreeNode:
+    account: str
+    children: dict[str, TreeNode] = field(default_factory=dict)
+    positions: list[Position] = field(default_factory=list)
+    total: Decimal | None = None
+    incomplete: bool = False
+    units_totals: dict[str, Decimal] = field(default_factory=dict)
+
+
+def build_tree(
+    by_account: dict[str, dict[PositionKey, Decimal]],
+    roots: tuple[str, ...],
+    converter: Converter,
+    *,
+    all_accounts: set[str] | None = None,
+) -> list[TreeNode]:
+    nodes: dict[str, TreeNode] = {}
+
+    def ensure(account: str) -> TreeNode:
+        if account not in nodes:
+            nodes[account] = TreeNode(account=account)
+            if ":" in account:
+                parent = ensure(account.rsplit(":", 1)[0])
+                parent.children[account] = nodes[account]
+        return nodes[account]
+
+    for root in roots:
+        ensure(root)
+    for account in sorted(by_account):
+        node = ensure(account)
+        for (commodity, cost_number, cost_currency), units in sorted(
+            by_account[account].items(), key=lambda item: item[0][0]
+        ):
+            if units != 0:
+                node.positions.append(Position(units, commodity, cost_number, cost_currency))
+    if all_accounts:
+        for account in sorted(all_accounts):
+            if account.split(":", 1)[0] in roots:
+                ensure(account)
+
+    def compute(node: TreeNode) -> None:
+        total = ZERO
+        incomplete = False
+        units_totals: dict[str, Decimal] = defaultdict(Decimal)
+        for position in node.positions:
+            units_totals[position.commodity] += position.units
+            value = converter.value(position)
+            if converter.mode != "units":
+                if value is None:
+                    incomplete = True
+                else:
+                    total += value
+        for child in node.children.values():
+            compute(child)
+            for commodity, amount in child.units_totals.items():
+                units_totals[commodity] += amount
+            if converter.mode != "units":
+                if child.total is not None:
+                    total += child.total
+                incomplete = incomplete or child.incomplete
+        node.units_totals = dict(units_totals)
+        node.total = None if converter.mode == "units" else total
+        node.incomplete = incomplete
+
+    result = [nodes[root] for root in roots]
+    for node in result:
+        compute(node)
+    return result
+
+
+def prune_tree(
+    nodes: list[TreeNode],
+    *,
+    show_zero: bool,
+    show_closed: bool,
+    closed: dict[str, date],
+    as_of: date,
+) -> list[TreeNode]:
+    def is_zero(node: TreeNode) -> bool:
+        if node.total is not None:
+            return node.total == 0 and not node.incomplete
+        return all(amount == 0 for amount in node.units_totals.values())
+
+    def keep(node: TreeNode) -> bool:
+        node.children = {k: v for k, v in node.children.items() if keep(v)}
+        if node.children:
+            return True
+        closed_date = closed.get(node.account)
+        if closed_date is not None and closed_date <= as_of and not show_closed and is_zero(node):
+            return False
+        return show_zero or not is_zero(node)
+
+    return [node for node in nodes if keep(node) or node.children]
+
+
+def serialize_node(node: TreeNode, converter: Converter) -> dict[str, Any]:
+    return {
+        "account": node.account,
+        "name": node.account.rsplit(":", 1)[-1],
+        "total": dec_str(node.total) if node.total is not None else None,
+        "currency": converter.target if converter.mode != "units" else None,
+        "incomplete": node.incomplete,
+        "units": [
+            {"commodity": commodity, "amount": dec_str(amount)}
+            for commodity, amount in sorted(node.units_totals.items())
+            if amount != 0
+        ],
+        "children": [
+            serialize_node(child, converter)
+            for child in sorted(node.children.values(), key=lambda c: c.account)
+        ],
+    }
+
+
+def _signed_total(
+    by_account: dict[str, dict[PositionKey, Decimal]], converter: Converter
+) -> tuple[Decimal | None, bool]:
+    if converter.mode == "units":
+        return None, False
+    total = ZERO
+    incomplete = False
+    for positions in by_account.values():
+        for (commodity, cost_number, cost_currency), units in positions.items():
+            if units == 0:
+                continue
+            value = converter.value(Position(units, commodity, cost_number, cost_currency))
+            if value is None:
+                incomplete = True
+            else:
+                total += value
+    return total, incomplete
+
+
+def balance_sheet(
+    snapshot: Snapshot,
+    *,
+    as_of: date,
+    mode: str,
+    currency: str,
+    show_zero: bool,
+    show_closed: bool,
+) -> dict[str, Any]:
+    converter = Converter(snapshot.prices, mode, currency, as_of)
+    roots = ("Assets", "Liabilities", "Equity")
+    by_account = aggregate_positions(snapshot.transactions, date_to=as_of, roots=roots)
+    all_accounts = set(snapshot.accounts_open) if (show_zero or show_closed) else None
+    tree = build_tree(by_account, roots, converter, all_accounts=all_accounts)
+    tree = prune_tree(
+        tree, show_zero=show_zero, show_closed=show_closed,
+        closed=snapshot.accounts_closed, as_of=as_of,
+    )
+    income_by_account = aggregate_positions(
+        snapshot.transactions, date_to=as_of, roots=("Income", "Expenses")
+    )
+    income_signed, income_incomplete = _signed_total(income_by_account, converter)
+    totals: dict[str, Any] = {}
+    signed: dict[str, Decimal | None] = {}
+    for node in tree:
+        signed[node.account] = node.total
+    assets = signed.get("Assets")
+    liabilities = signed.get("Liabilities")
+    equity = signed.get("Equity")
+    net_income = -income_signed if income_signed is not None else None
+    totals = {
+        "assets": dec_str(assets) if assets is not None else None,
+        "liabilities": dec_str(-liabilities) if liabilities is not None else None,
+        "equity": dec_str(-equity) if equity is not None else None,
+        "net_income": dec_str(net_income) if net_income is not None else None,
+        "currency": currency if mode != "units" else None,
+        "incomplete": income_incomplete or any(n.incomplete for n in tree),
+    }
+    return {
+        "snapshot_id": snapshot.snapshot_id,
+        "as_of": as_of.isoformat(),
+        "conversion": mode,
+        "currency": currency,
+        "sections": [serialize_node(node, converter) for node in tree],
+        "totals": totals,
+        "warnings": [w.as_dict() for w in converter.warnings.values()],
+    }
+
+
+def income_statement(
+    snapshot: Snapshot,
+    *,
+    date_from: date,
+    date_to: date,
+    mode: str,
+    currency: str,
+    show_zero: bool,
+    show_closed: bool,
+) -> dict[str, Any]:
+    converter = Converter(snapshot.prices, mode, currency, date_to)
+    roots = ("Income", "Expenses")
+    by_account = aggregate_positions(
+        snapshot.transactions, date_from=date_from, date_to=date_to, roots=roots
+    )
+    all_accounts = set(snapshot.accounts_open) if (show_zero or show_closed) else None
+    tree = build_tree(by_account, roots, converter, all_accounts=all_accounts)
+    tree = prune_tree(
+        tree, show_zero=show_zero, show_closed=show_closed,
+        closed=snapshot.accounts_closed, as_of=date_to,
+    )
+    signed = {node.account: node.total for node in tree}
+    income = signed.get("Income")
+    expenses = signed.get("Expenses")
+    net = None
+    if income is not None and expenses is not None:
+        net = -income - expenses
+    return {
+        "snapshot_id": snapshot.snapshot_id,
+        "from": date_from.isoformat(),
+        "to": date_to.isoformat(),
+        "conversion": mode,
+        "currency": currency,
+        "sections": [serialize_node(node, converter) for node in tree],
+        "totals": {
+            "income": dec_str(-income) if income is not None else None,
+            "expenses": dec_str(expenses) if expenses is not None else None,
+            "net": dec_str(net) if net is not None else None,
+            "currency": currency if mode != "units" else None,
+            "incomplete": any(n.incomplete for n in tree),
+        },
+        "warnings": [w.as_dict() for w in converter.warnings.values()],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Journal
+# ---------------------------------------------------------------------------
+
+
+def _meta_value(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return dec_str(value)
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)
+
+
+def transaction_id(txn: Any) -> str:
+    meta = txn.meta or {}
+    raw = f"{meta.get('filename')}:{meta.get('lineno')}:{txn.date}:{txn.payee}:{txn.narration}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def serialize_transaction(txn: Any, *, detail: bool = False) -> dict[str, Any]:
+    meta = {
+        key: _meta_value(value)
+        for key, value in (txn.meta or {}).items()
+        if key not in ("filename", "lineno")
+    }
+    postings = []
+    for posting in txn.postings:
+        item: dict[str, Any] = {
+            "account": posting.account,
+            "amount": dec_str(posting.units.number)
+            if posting.units is not None and posting.units.number is not None
+            else None,
+            "currency": posting.units.currency if posting.units is not None else None,
+            "cost": None,
+            "price": None,
+            "flag": posting.flag,
+        }
+        if posting.cost is not None and posting.cost.number is not None:
+            item["cost"] = {
+                "amount": dec_str(posting.cost.number),
+                "currency": posting.cost.currency,
+                "date": posting.cost.date.isoformat() if posting.cost.date else None,
+                "label": posting.cost.label,
+            }
+        if posting.price is not None and posting.price.number is not None:
+            item["price"] = {
+                "amount": dec_str(posting.price.number),
+                "currency": posting.price.currency,
+            }
+        if detail:
+            item["meta"] = {
+                key: _meta_value(value)
+                for key, value in (posting.meta or {}).items()
+                if key not in ("filename", "lineno")
+            }
+        postings.append(item)
+    return {
+        "id": transaction_id(txn),
+        "date": txn.date.isoformat(),
+        "flag": txn.flag,
+        "payee": txn.payee,
+        "narration": txn.narration,
+        "tags": sorted(txn.tags or []),
+        "links": sorted(txn.links or []),
+        "meta": meta,
+        "postings": postings,
+        "filename": (txn.meta or {}).get("filename"),
+        "lineno": (txn.meta or {}).get("lineno"),
+    }
+
+
+def journal(
+    snapshot: Snapshot,
+    *,
+    account: str | None = None,
+    tag: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    query: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> dict[str, Any]:
+    needle = query.lower() if query else None
+    matched: list[Any] = []
+    for txn in reversed(snapshot.transactions):
+        if date_from is not None and txn.date < date_from:
+            continue
+        if date_to is not None and txn.date > date_to:
+            continue
+        if tag and tag.lstrip("#") not in (txn.tags or set()):
+            continue
+        if account and not any(
+            p.account == account or p.account.startswith(account + ":") for p in txn.postings
+        ):
+            continue
+        if needle:
+            haystack = " ".join(
+                filter(
+                    None,
+                    [txn.payee, txn.narration]
+                    + [p.account for p in txn.postings]
+                    + sorted(txn.tags or []),
+                )
+            ).lower()
+            if needle not in haystack:
+                continue
+        matched.append(txn)
+    page = matched[offset : offset + limit]
+    return {
+        "snapshot_id": snapshot.snapshot_id,
+        "total": len(matched),
+        "limit": limit,
+        "offset": offset,
+        "transactions": [serialize_transaction(txn) for txn in page],
+    }

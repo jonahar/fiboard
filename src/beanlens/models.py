@@ -1,0 +1,145 @@
+"""Pydantic API models. Money is always a decimal string."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel
+
+
+class SettingsModel(BaseModel):
+    default_page: str
+    show_zero_balance_accounts: bool
+    show_closed_accounts: bool
+
+
+class StatusModel(BaseModel):
+    snapshot_id: str
+    title: str
+    ledger_file: str
+    loaded_at: str
+    stale: bool
+    operating_currencies: list[str]
+    default_currency: str
+    conversion_currencies: list[str]
+    settings: SettingsModel
+    config_file: str | None
+    diagnostics_count: int
+    transaction_count: int
+    first_date: str | None
+    last_date: str | None
+    today: str
+
+
+class DiagnosticModel(BaseModel):
+    severity: str
+    kind: str
+    message: str
+    filename: str | None
+    lineno: int | None
+
+
+class DiagnosticsModel(BaseModel):
+    snapshot_id: str
+    diagnostics: list[DiagnosticModel]
+
+
+class WarningModel(BaseModel):
+    kind: str
+    commodity: str
+    target: str
+    message: str
+
+
+class UnitAmountModel(BaseModel):
+    commodity: str
+    amount: str
+
+
+class TreeNodeModel(BaseModel):
+    account: str
+    name: str
+    total: str | None
+    currency: str | None
+    incomplete: bool
+    units: list[UnitAmountModel]
+    children: list[TreeNodeModel]
+
+
+class BalanceSheetModel(BaseModel):
+    snapshot_id: str
+    as_of: str
+    conversion: str
+    currency: str
+    sections: list[TreeNodeModel]
+    totals: dict[str, Any]
+    warnings: list[WarningModel]
+
+
+class IncomeStatementModel(BaseModel):
+    snapshot_id: str
+    from_: str
+    to: str
+    conversion: str
+    currency: str
+    sections: list[TreeNodeModel]
+    totals: dict[str, Any]
+    warnings: list[WarningModel]
+
+    model_config = {"populate_by_name": True}
+
+
+class CostModel(BaseModel):
+    amount: str
+    currency: str
+    date: str | None = None
+    label: str | None = None
+
+
+class PriceModel(BaseModel):
+    amount: str
+    currency: str
+
+
+class PostingModel(BaseModel):
+    account: str
+    amount: str | None
+    currency: str | None
+    cost: CostModel | None
+    price: PriceModel | None
+    flag: str | None
+    meta: dict[str, Any] | None = None
+
+
+class TransactionModel(BaseModel):
+    id: str
+    date: str
+    flag: str | None
+    payee: str | None
+    narration: str | None
+    tags: list[str]
+    links: list[str]
+    meta: dict[str, Any]
+    postings: list[PostingModel]
+    filename: str | None
+    lineno: int | None
+    snapshot_id: str | None = None
+
+
+class JournalModel(BaseModel):
+    snapshot_id: str
+    total: int
+    limit: int
+    offset: int
+    transactions: list[TransactionModel]
+
+
+class AccountModel(BaseModel):
+    account: str
+    opened: str | None
+    closed: str | None
+
+
+class AccountsModel(BaseModel):
+    snapshot_id: str
+    accounts: list[AccountModel]
