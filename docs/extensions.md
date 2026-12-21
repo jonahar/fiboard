@@ -46,5 +46,5 @@ beanlens_api = ">=1,<2"
 capabilities = ["read-snapshot", "page", "panel"]
 
 [extension.settings]
-monthly_limit = { type = "decimal", default = "0.25" }
+monthly_limit = { type = "decimal", default = "1000" }
 ```
