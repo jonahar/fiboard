@@ -427,6 +427,8 @@ export interface components {
             incomplete: boolean;
             /** Units */
             units: components["schemas"]["UnitAmountModel"][];
+            /** Residuals */
+            residuals: components["schemas"]["UnitAmountModel"][];
             /** Children */
             children: components["schemas"]["TreeNodeModel"][];
         };

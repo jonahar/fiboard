@@ -64,6 +64,7 @@ class TreeNodeModel(BaseModel):
     currency: str | None
     incomplete: bool
     units: list[UnitAmountModel]
+    residuals: list[UnitAmountModel]
     children: list[TreeNodeModel]
 
 

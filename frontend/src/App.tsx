@@ -636,14 +636,26 @@ function AccountTree({
                   }
                 >
                   {node.name}
-                  {node.incomplete && (
-                    <span className="ml-2 text-xs text-warn-ink">incomplete</span>
-                  )}
                 </button>
               </span>
               <span className="tabular shrink-0 text-right">
                 {node.total !== null ? (
-                  formatMoney(node.total, node.currency)
+                  <>
+                    {formatMoney(node.total, node.currency)}
+                    {node.residuals.map((r) => (
+                      <span
+                        key={r.commodity}
+                        className="ml-2 text-[13px] text-warn-ink"
+                        title={`No price path to ${node.currency ?? "the selected currency"}; shown unconverted and excluded from the total`}
+                      >
+                        {Number(r.amount) < 0 ? "− " : "+ "}
+                        {formatUnits(
+                          r.amount.startsWith("-") ? r.amount.slice(1) : r.amount,
+                          r.commodity,
+                        )}
+                      </span>
+                    ))}
+                  </>
                 ) : (
                   <span className="text-[13px] text-muted">
                     {node.units.map((u) => formatUnits(u.amount, u.commodity)).join(" · ") ||

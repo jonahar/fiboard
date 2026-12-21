@@ -107,6 +107,21 @@ def test_missing_price_is_incomplete_not_silent(multi):
     )
     assert report["totals"]["incomplete"] is True
     assert any(w["kind"] == "missing-price" for w in report["warnings"])
+    # The unconvertible position is reported as a residual on the holding
+    # account and every ancestor, Fava-style.
+    def find(nodes, account):
+        for node in nodes:
+            if node["account"] == account:
+                return node
+            found = find(node["children"], account)
+            if found:
+                return found
+        return None
+
+    for account in ("Assets", "Assets:Investments", "Assets:Investments:Brokerage"):
+        node = find(report["sections"], account)
+        assert node is not None
+        assert {"commodity": "ACME", "amount": "10"} in node["residuals"]
 
 
 def test_old_price_is_used_without_warning(multi):

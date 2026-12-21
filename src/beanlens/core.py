@@ -373,6 +373,7 @@ class TreeNode:
     total: Decimal | None = None
     incomplete: bool = False
     units_totals: dict[str, Decimal] = field(default_factory=dict)
+    residuals: dict[str, Decimal] = field(default_factory=dict)
 
 
 def build_tree(
@@ -410,23 +411,28 @@ def build_tree(
         total = ZERO
         incomplete = False
         units_totals: dict[str, Decimal] = defaultdict(Decimal)
+        residuals: dict[str, Decimal] = defaultdict(Decimal)
         for position in node.positions:
             units_totals[position.commodity] += position.units
             value = converter.value(position)
             if converter.mode != "units":
                 if value is None:
                     incomplete = True
+                    residuals[position.commodity] += position.units
                 else:
                     total += value
         for child in node.children.values():
             compute(child)
             for commodity, amount in child.units_totals.items():
                 units_totals[commodity] += amount
+            for commodity, amount in child.residuals.items():
+                residuals[commodity] += amount
             if converter.mode != "units":
                 if child.total is not None:
                     total += child.total
                 incomplete = incomplete or child.incomplete
         node.units_totals = dict(units_totals)
+        node.residuals = dict(residuals)
         node.total = None if converter.mode == "units" else total
         node.incomplete = incomplete
 
@@ -476,6 +482,11 @@ def serialize_node(node: TreeNode, converter: Converter, sign: int = 1) -> dict[
         "units": [
             {"commodity": commodity, "amount": dec_str(amount)}
             for commodity, amount in sorted(node.units_totals.items())
+            if amount != 0
+        ],
+        "residuals": [
+            {"commodity": commodity, "amount": dec_str(sign * amount)}
+            for commodity, amount in sorted(node.residuals.items())
             if amount != 0
         ],
         "children": [

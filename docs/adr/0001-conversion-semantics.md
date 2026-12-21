@@ -58,7 +58,11 @@ The API still honors an explicit non-operating target in a URL.
   is reported in warnings when it is not direct.
 - **Missing price:** the position cannot be valued. It is excluded from
   the numeric total, the total is flagged `incomplete: true`, and a
-  warning names the commodity, account, and valuation date. Excluding
+  warning names the commodity, account, and valuation date. The
+  unconverted position is also shown as a residual next to the total
+  (e.g. "1,000 ILS + 10 XYZ") on the holding account and every
+  ancestor row, so what is missing is visible where it lives.
+  Excluding
   silently would produce a confident wrong number; that is the one
   failure mode this project refuses.
 - **Old price:** the newest usable price is used however old it is,

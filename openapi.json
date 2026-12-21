@@ -1457,6 +1457,13 @@
             "type": "array",
             "title": "Units"
           },
+          "residuals": {
+            "items": {
+              "$ref": "#/components/schemas/UnitAmountModel"
+            },
+            "type": "array",
+            "title": "Residuals"
+          },
           "children": {
             "items": {
               "$ref": "#/components/schemas/TreeNodeModel"
@@ -1473,6 +1480,7 @@
           "currency",
           "incomplete",
           "units",
+          "residuals",
           "children"
         ],
         "title": "TreeNodeModel"
