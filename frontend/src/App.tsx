@@ -10,6 +10,7 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type HoldingRow, type Status, type Transaction, type TreeNode } from "./api";
+import { searchAccounts } from "./account-search";
 import { filterCurrencies } from "./currency";
 import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
 
@@ -1025,6 +1026,153 @@ function IncomeStatementPage() {
   );
 }
 
+function HighlightedAccount({ account, positions }: { account: string; positions: number[] }) {
+  if (positions.length === 0) return <>{account}</>;
+  const marked = new Set(positions);
+  return (
+    <>
+      {[...account].map((ch, i) =>
+        marked.has(i) ? (
+          <mark key={i} className="bg-transparent font-semibold text-accent">
+            {ch}
+          </mark>
+        ) : (
+          <span key={i}>{ch}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+/** Account filter with Fava-style fuzzy autocomplete. */
+function AccountAutocomplete({
+  value,
+  accounts,
+  onChange,
+  inputClass,
+}: {
+  value: string;
+  accounts: string[];
+  onChange: (account: string | undefined) => void;
+  inputClass: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(value);
+  const [highlight, setHighlight] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const matches = open ? searchAccounts(accounts, text) : [];
+
+  useEffect(() => {
+    if (!open) setText(value);
+  }, [value, open]);
+
+  useEffect(() => {
+    listRef.current
+      ?.querySelector(`[data-index="${highlight}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [highlight, open]);
+
+  const select = (account: string) => {
+    onChange(account || undefined);
+    setText(account);
+    setOpen(false);
+    inputRef.current?.blur();
+  };
+
+  const revert = () => {
+    setText(value);
+    setOpen(false);
+  };
+
+  return (
+    <div className="relative">
+      <input
+        ref={inputRef}
+        role="combobox"
+        aria-label="Account filter"
+        aria-expanded={open}
+        aria-controls="account-listbox"
+        aria-activedescendant={
+          open && matches[highlight] ? `account-option-${highlight}` : undefined
+        }
+        aria-autocomplete="list"
+        autoComplete="off"
+        spellCheck={false}
+        className={`${inputClass} w-72`}
+        placeholder="Account…"
+        value={open ? text : value}
+        onFocus={() => {
+          setText(value);
+          setHighlight(0);
+          setOpen(true);
+        }}
+        onChange={(e) => {
+          setText(e.target.value);
+          setHighlight(0);
+          setOpen(true);
+        }}
+        onBlur={revert}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            if (!open) {
+              setOpen(true);
+              return;
+            }
+            const delta = e.key === "ArrowDown" ? 1 : -1;
+            setHighlight((h) =>
+              matches.length ? (h + delta + matches.length) % matches.length : 0,
+            );
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            // A highlighted suggestion wins; otherwise apply the raw text
+            // as a prefix filter, as before.
+            select(matches[highlight]?.account ?? text.trim());
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            revert();
+            inputRef.current?.blur();
+          }
+        }}
+      />
+      {open && (
+        <ul
+          ref={listRef}
+          id="account-listbox"
+          role="listbox"
+          aria-label="Accounts"
+          className="absolute left-0 top-full z-20 mt-1 max-h-72 w-96 max-w-[90vw] overflow-y-auto rounded-2xl bg-card p-1 shadow-lg ring-1 ring-line"
+        >
+          {matches.length === 0 ? (
+            <li className="px-3 py-1.5 text-sm text-muted">No matching accounts</li>
+          ) : (
+            matches.map((match, i) => (
+              <li
+                key={match.account}
+                id={`account-option-${i}`}
+                data-index={i}
+                role="option"
+                aria-selected={match.account === value}
+                className={`cursor-pointer truncate rounded-full px-3 py-1.5 font-mono text-[13px] ${
+                  i === highlight ? "bg-accent-soft text-accent" : ""
+                }`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  select(match.account);
+                }}
+                onMouseEnter={() => setHighlight(i)}
+              >
+                <HighlightedAccount account={match.account} positions={match.positions} />
+              </li>
+            ))
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function JournalPage() {
   const search = journalRoute.useSearch();
   const navigate = useNavigate({ from: journalRoute.fullPath });
@@ -1069,21 +1217,12 @@ function JournalPage() {
             if (e.key === "Enter") patch({ q: (e.target as HTMLInputElement).value || undefined });
           }}
         />
-        <input
-          className={inputClass}
-          placeholder="Account (prefix)"
-          list="beanlens-accounts"
-          defaultValue={search.account ?? ""}
-          onKeyDown={(e) => {
-            if (e.key === "Enter")
-              patch({ account: (e.target as HTMLInputElement).value || undefined });
-          }}
+        <AccountAutocomplete
+          value={search.account ?? ""}
+          accounts={(accounts.data?.accounts ?? []).map((a) => a.account)}
+          onChange={(account) => patch({ account })}
+          inputClass={inputClass}
         />
-        <datalist id="beanlens-accounts">
-          {(accounts.data?.accounts ?? []).map((a) => (
-            <option key={a.account} value={a.account} />
-          ))}
-        </datalist>
         <input
           className={inputClass}
           placeholder="Tag"
