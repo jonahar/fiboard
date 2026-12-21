@@ -184,7 +184,7 @@ def create_app(service: LedgerService) -> FastAPI:
     def root() -> RedirectResponse:
         # Server-side redirect so / lands on the default page immediately,
         # without depending on the SPA booting or fetching status first.
-        # default_page defaults to balance-sheet when no config exists.
+        # default_page defaults to dashboard when no config exists.
         return RedirectResponse(f"/{service.config.settings.default_page}", status_code=307)
 
     static_dir = Path(__file__).parent / "static"

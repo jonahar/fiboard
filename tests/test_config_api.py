@@ -21,7 +21,7 @@ def test_status(client):
     assert response.status_code == 200
     body = response.json()
     assert body["default_currency"] == "ILS"
-    assert body["settings"]["default_page"] == "balance-sheet"
+    assert body["settings"]["default_page"] == "dashboard"
     assert body["conversion_currencies"] == ["ILS", "USD"]
     assert body["stale"] is False
     assert body["snapshot_id"]
@@ -60,7 +60,7 @@ def test_config_defaults_and_overrides(tmp_path):
     ledger.write_text('option "operating_currency" "USD"\n')
     result = load_config(ledger)
     assert result.errors == []
-    assert result.settings.default_page == "balance-sheet"
+    assert result.settings.default_page == "dashboard"
 
     (tmp_path / "beanlens.toml").write_text(
         'default_page = "journal"\nshow_closed_accounts = true\n'
@@ -79,13 +79,13 @@ def test_config_invalid_is_diagnostic(tmp_path):
     )
     result = load_config(ledger)
     assert len(result.errors) == 3
-    assert result.settings.default_page == "balance-sheet"
+    assert result.settings.default_page == "dashboard"
 
 
 def test_root_redirects_to_default_page(client):
     response = client.get("/", follow_redirects=False)
     assert response.status_code == 307
-    assert response.headers["location"] == "/balance-sheet"
+    assert response.headers["location"] == "/dashboard"
 
 
 def test_root_redirects_to_configured_page(tmp_path):

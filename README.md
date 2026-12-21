@@ -98,7 +98,7 @@ ledger file. If it doesn't exist, defaults apply. Three settings are
 supported, all optional:
 
 ```toml
-default_page = "balance-sheet"   # dashboard | balance-sheet | income-statement | holdings | journal
+default_page = "dashboard"   # dashboard | balance-sheet | income-statement | holdings | journal
 show_zero_balance_accounts = false
 show_closed_accounts = false
 ```

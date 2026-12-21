@@ -54,7 +54,7 @@ _WIDGET_FIELDS = {
 
 @dataclass
 class Settings:
-    default_page: str = "balance-sheet"
+    default_page: str = "dashboard"
     show_zero_balance_accounts: bool = False
     show_closed_accounts: bool = False
 
