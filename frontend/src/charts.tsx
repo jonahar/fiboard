@@ -256,6 +256,7 @@ export function GroupedBars({
   buckets: BarBucket[];
   currency: string;
 }) {
+  const [hover, setHover] = useState<number | null>(null);
   const labels = [...new Set(buckets.flatMap((b) => b.values.map((v) => v.label)))];
   const values = buckets.flatMap((b) => b.values.map((v) => v.value));
   if (buckets.length === 0 || values.length === 0) {
@@ -269,45 +270,104 @@ export function GroupedBars({
     PAD.top + ((max - value) / (max - min)) * (H - PAD.top - PAD.bottom);
   const zeroY = yFor(0);
   const incomplete = buckets.some((b) => b.incomplete);
+  const hovered = hover !== null ? buckets[hover] : null;
+  const income = hovered?.values.find((v) => v.label === "Income")?.value;
+  const expenses = hovered?.values.find((v) => v.label === "Expenses")?.value;
   return (
     <div>
       <Legend labels={labels} />
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={labels.join(", ")}>
-        <Axis
-          min={min}
-          max={max}
-          currency={currency}
-          labels={buckets.map((b) => b.label)}
-          xFor={(i) => PAD.left + slot * i + slot / 2}
-        />
-        {buckets.map((bucket, bi) =>
-          bucket.values.map((entry, vi) => {
-            const x =
-              PAD.left +
-              slot * bi +
-              slot / 2 -
-              (barW * bucket.values.length) / 2 +
-              vi * barW;
-            const y = yFor(Math.max(entry.value, 0));
-            const height = Math.abs(zeroY - yFor(entry.value));
-            return (
-              <rect
-                key={`${bi}-${entry.label}`}
-                x={x + 0.5}
-                y={entry.value >= 0 ? y : zeroY}
-                width={Math.max(1, barW - 1)}
-                height={Math.max(height, entry.value === 0 ? 0 : 1)}
-                rx="2"
-                fill={CHART_COLORS[labels.indexOf(entry.label) % CHART_COLORS.length]}
-              >
-                <title>
-                  {`${bucket.label} · ${entry.label}: ${formatMoney(String(entry.value), currency)}${bucket.incomplete ? " (incomplete)" : ""}`}
-                </title>
-              </rect>
-            );
-          }),
+      <div className="relative">
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          className="w-full"
+          role="img"
+          aria-label={labels.join(", ")}
+          onMouseLeave={() => setHover(null)}
+          onMouseMove={(e) => {
+            const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+            const x = ((e.clientX - rect.left) / rect.width) * W;
+            const index = Math.floor((x - PAD.left) / slot);
+            setHover(index >= 0 && index < buckets.length ? index : null);
+          }}
+        >
+          <Axis
+            min={min}
+            max={max}
+            currency={currency}
+            labels={buckets.map((b) => b.label)}
+            xFor={(i) => PAD.left + slot * i + slot / 2}
+          />
+          {hover !== null && (
+            <rect
+              x={PAD.left + slot * hover}
+              y={PAD.top}
+              width={slot}
+              height={H - PAD.top - PAD.bottom}
+              fill="#4f7d6b"
+              opacity="0.07"
+            />
+          )}
+          {buckets.map((bucket, bi) =>
+            bucket.values.map((entry, vi) => {
+              const x =
+                PAD.left +
+                slot * bi +
+                slot / 2 -
+                (barW * bucket.values.length) / 2 +
+                vi * barW;
+              const y = yFor(Math.max(entry.value, 0));
+              const height = Math.abs(zeroY - yFor(entry.value));
+              return (
+                <rect
+                  key={`${bi}-${entry.label}`}
+                  x={x + 0.5}
+                  y={entry.value >= 0 ? y : zeroY}
+                  width={Math.max(1, barW - 1)}
+                  height={Math.max(height, entry.value === 0 ? 0 : 1)}
+                  rx="2"
+                  fill={CHART_COLORS[labels.indexOf(entry.label) % CHART_COLORS.length]}
+                  opacity={hover === null || hover === bi ? 1 : 0.45}
+                >
+                  <title>
+                    {`${bucket.label} · ${entry.label}: ${formatMoney(String(entry.value), currency)}${bucket.incomplete ? " (incomplete)" : ""}`}
+                  </title>
+                </rect>
+              );
+            }),
+          )}
+        </svg>
+        {hovered && hover !== null && (
+          <div
+            className="pointer-events-none absolute top-0 rounded-lg bg-card px-3 py-2 text-xs shadow-lg ring-1 ring-line"
+            style={{
+              left: `${((PAD.left + slot * hover + slot / 2) / W) * 100}%`,
+              transform: `translateX(${hover > buckets.length / 2 ? "-110%" : "10%"})`,
+            }}
+          >
+            <div className="mb-1 font-medium">
+              {hovered.label}
+              {hovered.incomplete ? " (incomplete)" : ""}
+            </div>
+            {hovered.values.map((entry) => (
+              <div key={entry.label} className="tabular flex items-center gap-1.5">
+                <span
+                  className="inline-block h-2 w-2 rounded-full"
+                  style={{
+                    background:
+                      CHART_COLORS[labels.indexOf(entry.label) % CHART_COLORS.length],
+                  }}
+                />
+                {entry.label}: {formatMoney(String(entry.value), currency)}
+              </div>
+            ))}
+            {income !== undefined && expenses !== undefined && (
+              <div className="tabular mt-1 border-t border-line pt-1 font-medium">
+                Net: {formatMoney(String(income - expenses), currency)}
+              </div>
+            )}
+          </div>
         )}
-      </svg>
+      </div>
       {incomplete && (
         <p className="mt-1 text-xs text-warn-ink">
           Some buckets are incomplete — amounts without a price are excluded.

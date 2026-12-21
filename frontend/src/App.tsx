@@ -1480,7 +1480,7 @@ function DashboardPage() {
               <Headline label="Unrealized gain" amount={gain} currency={data.currency} />
             </div>
           )}
-          <div className="grid items-start gap-3 lg:grid-cols-2">
+          <div className="flex flex-col gap-3">
             <Card>
               <h3 className="mb-3 font-semibold">Net worth</h3>
               <LineChart
