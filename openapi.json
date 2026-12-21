@@ -77,6 +77,107 @@
         }
       }
     },
+    "/api/v1/dashboard": {
+      "get": {
+        "summary": "Get Dashboard",
+        "operationId": "get_dashboard_api_v1_dashboard_get",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "6m",
+                "12m",
+                "2y",
+                "5y",
+                "all"
+              ],
+              "type": "string",
+              "default": "12m",
+              "title": "Period"
+            }
+          },
+          {
+            "name": "granularity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "monthly",
+                    "quarterly",
+                    "yearly"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Granularity"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Currency"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardModel"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/reports/balance-sheet": {
       "get": {
         "summary": "Get Balance Sheet",
@@ -702,6 +803,51 @@
         ],
         "title": "CostModel"
       },
+      "DashboardModel": {
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "title": "Snapshot Id"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "period": {
+            "type": "string",
+            "title": "Period"
+          },
+          "granularity": {
+            "type": "string",
+            "title": "Granularity"
+          },
+          "overview": {
+            "$ref": "#/components/schemas/OverviewModel"
+          },
+          "widgets": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetModel"
+            },
+            "type": "array",
+            "title": "Widgets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "currency",
+          "as_of",
+          "period",
+          "granularity",
+          "overview",
+          "widgets"
+        ],
+        "title": "DashboardModel"
+      },
       "DiagnosticModel": {
         "properties": {
           "severity": {
@@ -971,6 +1117,44 @@
         ],
         "title": "HoldingsModel"
       },
+      "IncomeExpensesBucketModel": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "start": {
+            "type": "string",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "title": "End"
+          },
+          "income": {
+            "type": "string",
+            "title": "Income"
+          },
+          "expenses": {
+            "type": "string",
+            "title": "Expenses"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "title": "Incomplete"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "start",
+          "end",
+          "income",
+          "expenses",
+          "incomplete"
+        ],
+        "title": "IncomeExpensesBucketModel"
+      },
       "IncomeStatementModel": {
         "properties": {
           "snapshot_id": {
@@ -1061,6 +1245,71 @@
           "transactions"
         ],
         "title": "JournalModel"
+      },
+      "NetWorthPointModel": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "market": {
+            "type": "string",
+            "title": "Market"
+          },
+          "book": {
+            "type": "string",
+            "title": "Book"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "title": "Incomplete"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "label",
+          "market",
+          "book",
+          "incomplete"
+        ],
+        "title": "NetWorthPointModel"
+      },
+      "OverviewModel": {
+        "properties": {
+          "net_worth": {
+            "items": {
+              "$ref": "#/components/schemas/NetWorthPointModel"
+            },
+            "type": "array",
+            "title": "Net Worth"
+          },
+          "income_expenses": {
+            "items": {
+              "$ref": "#/components/schemas/IncomeExpensesBucketModel"
+            },
+            "type": "array",
+            "title": "Income Expenses"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/WarningModel"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "net_worth",
+          "income_expenses",
+          "warnings"
+        ],
+        "title": "OverviewModel"
       },
       "PostingModel": {
         "properties": {
@@ -1583,6 +1832,223 @@
           "message"
         ],
         "title": "WarningModel"
+      },
+      "WidgetBucketModel": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "start": {
+            "type": "string",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "title": "End"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetBucketValueModel"
+            },
+            "type": "array",
+            "title": "Values"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "title": "Incomplete"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "start",
+          "end",
+          "values",
+          "incomplete"
+        ],
+        "title": "WidgetBucketModel"
+      },
+      "WidgetBucketValueModel": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "WidgetBucketValueModel"
+      },
+      "WidgetModel": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetRowModel"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetSeriesModel"
+            },
+            "type": "array",
+            "title": "Series"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetBucketModel"
+            },
+            "type": "array",
+            "title": "Buckets"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "title": "Incomplete"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/WarningModel"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "type",
+          "currency",
+          "error",
+          "rows",
+          "series",
+          "buckets",
+          "total",
+          "incomplete",
+          "warnings"
+        ],
+        "title": "WidgetModel"
+      },
+      "WidgetPointModel": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "title": "Incomplete"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "label",
+          "value",
+          "incomplete"
+        ],
+        "title": "WidgetPointModel"
+      },
+      "WidgetRowModel": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "amount",
+          "percent"
+        ],
+        "title": "WidgetRowModel"
+      },
+      "WidgetSeriesModel": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetPointModel"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "points"
+        ],
+        "title": "WidgetSeriesModel"
       }
     }
   }

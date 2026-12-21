@@ -1,0 +1,630 @@
+"""Dashboard computation: built-in Overview + Tier 1 declarative widgets.
+
+Semantics match the rest of Beanlens: conversion via core.Converter
+(latest price on or before the valuation date, cross-rates allowed),
+unconvertible amounts excluded and flagged incomplete, never silently
+zeroed. Money leaves as decimal strings.
+"""
+
+from __future__ import annotations
+
+import calendar
+from bisect import bisect_right
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any
+
+from .config import WidgetConfig
+from .core import ZERO, Converter, Position, Snapshot, dec_str
+
+_PERIOD_MONTHS = {"6m": 6, "12m": 12, "2y": 24, "5y": 60}
+_BUCKET_MONTHS = {"monthly": 1, "quarterly": 3, "yearly": 12}
+
+
+def default_granularity(period: str) -> str:
+    return "monthly" if period in ("6m", "12m", "2y") else "quarterly"
+
+
+@dataclass
+class Bucket:
+    start: date
+    end: date
+    label: str
+
+
+def _add_months(day: date, months: int) -> date:
+    total = day.year * 12 + (day.month - 1) + months
+    year, month = divmod(total, 12)
+    month += 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def _bucket_start(day: date, granularity: str) -> date:
+    if granularity == "monthly":
+        return date(day.year, day.month, 1)
+    if granularity == "quarterly":
+        return date(day.year, 3 * ((day.month - 1) // 3) + 1, 1)
+    return date(day.year, 1, 1)
+
+
+def _bucket_label(start: date, granularity: str) -> str:
+    if granularity == "monthly":
+        return start.strftime("%b %Y")
+    if granularity == "quarterly":
+        return f"{start.year} Q{(start.month - 1) // 3 + 1}"
+    return str(start.year)
+
+
+def make_buckets(
+    period: str, granularity: str, as_of: date, first_date: date | None
+) -> list[Bucket]:
+    """Calendar-aligned buckets ending at as_of (last bucket is partial)."""
+    if period == "all":
+        anchor = first_date or as_of
+    else:
+        anchor = _add_months(as_of, -(_PERIOD_MONTHS[period] - 1))
+    step = _BUCKET_MONTHS[granularity]
+    buckets: list[Bucket] = []
+    start = _bucket_start(anchor, granularity)
+    while start <= as_of:
+        next_start = _add_months(start, step)
+        buckets.append(
+            Bucket(
+                start=start,
+                end=min(next_start - timedelta(days=1), as_of),
+                label=_bucket_label(start, granularity),
+            )
+        )
+        start = next_start
+    return buckets
+
+
+def account_matches(pattern: str, account: str) -> bool:
+    """Exact/subtree match, or glob where `*` matches one component
+    (a trailing `*` matches the rest of the subtree)."""
+    if "*" not in pattern:
+        return account == pattern or account.startswith(pattern + ":")
+    pattern_parts = pattern.split(":")
+    account_parts = account.split(":")
+    for index, part in enumerate(pattern_parts):
+        if part == "*" and index == len(pattern_parts) - 1:
+            return len(account_parts) >= len(pattern_parts)
+        if index >= len(account_parts):
+            return False
+        if part != "*" and part != account_parts[index]:
+            return False
+    return len(account_parts) == len(pattern_parts)
+
+
+def _meta_label(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    text = str(value).strip()
+    return text or None
+
+
+def _resolve_source(
+    source: str, snapshot: Snapshot, account: str, commodity: str, tag: str | None
+) -> str | None:
+    if source == "account":
+        return account
+    if source == "commodity":
+        return commodity
+    if source == "tag":
+        return tag
+    if source.startswith("account-metadata:"):
+        key = source.removeprefix("account-metadata:")
+        return _meta_label(snapshot.account_meta.get(account, {}).get(key))
+    if source.startswith("commodity-metadata:"):
+        key = source.removeprefix("commodity-metadata:")
+        return _meta_label(snapshot.commodity_meta.get(commodity, {}).get(key))
+    if source.startswith("account:"):
+        spec = source.removeprefix("account:")
+        parts = account.split(":")
+        if "-" in spec:
+            start, end = (int(part) for part in spec.split("-"))
+            if start > len(parts):
+                return None
+            return ":".join(parts[start - 1 : end])
+        index = int(spec)
+        return parts[index - 1] if index <= len(parts) else None
+    return None
+
+
+def group_label(
+    widget: WidgetConfig, snapshot: Snapshot, account: str, commodity: str, tag: str | None
+) -> str:
+    """Derived group label: explicit groups, else the group_by fallback
+    chain (first non-empty source wins), else default_label. The labels
+    map renames raw values to display values."""
+    if widget.groups:
+        for group in widget.groups:
+            if any(account_matches(pattern, account) for pattern in group.accounts):
+                return group.label
+        return widget.default_label
+    for source in widget.group_by:
+        raw = _resolve_source(source, snapshot, account, commodity, tag)
+        if raw:
+            return widget.labels.get(raw, raw)
+    return widget.default_label
+
+
+# Aggregation key: (account, commodity, cost_number, cost_currency, tag).
+# Tag is only populated when grouping by tag (a posting then counts once
+# per tag it carries).
+_AggKey = tuple[str, str, Decimal | None, str | None, str | None]
+
+
+def _selected(
+    widget: WidgetConfig, account: str, commodity: str, txn_tags: set[str]
+) -> bool:
+    if not any(account_matches(pattern, account) for pattern in widget.accounts):
+        return False
+    if widget.commodities and commodity not in widget.commodities:
+        return False
+    return not widget.tags or bool(txn_tags.intersection(widget.tags))
+
+
+def _posting_keys(
+    widget: WidgetConfig, account: str, posting: Any, txn_tags: set[str]
+) -> list[_AggKey]:
+    commodity = posting.units.currency
+    cost_number = posting.cost.number if posting.cost else None
+    cost_currency = posting.cost.currency if posting.cost else None
+    tags: list[str | None]
+    if not widget.groups and "tag" in widget.group_by:
+        tags = list(sorted(txn_tags)) or [None]
+    else:
+        tags = [None]
+    return [(account, commodity, cost_number, cost_currency, tag) for tag in tags]
+
+
+def _passes_filter(
+    widget: WidgetConfig, snapshot: Snapshot, account: str, commodity: str, tag: str | None
+) -> bool:
+    if widget.filter_group is None or widget.filter_by is None:
+        return True
+    for source in widget.filter_by:
+        raw = _resolve_source(source, snapshot, account, commodity, tag)
+        if raw:
+            return widget.labels.get(raw, raw) == widget.filter_group
+    return widget.default_label == widget.filter_group
+
+
+def _grouped_values(
+    widget: WidgetConfig,
+    snapshot: Snapshot,
+    positions: dict[_AggKey, Decimal],
+    converter: Converter,
+) -> tuple[dict[str, Decimal], bool]:
+    grouped: dict[str, Decimal] = defaultdict(Decimal)
+    incomplete = False
+    for (account, commodity, cost_number, cost_currency, tag), units in positions.items():
+        if units == 0:
+            continue
+        if not _passes_filter(widget, snapshot, account, commodity, tag):
+            continue
+        value = converter.value(Position(units, commodity, cost_number, cost_currency))
+        if value is None:
+            incomplete = True
+            continue
+        if widget.value == "absolute":
+            value = abs(value)
+        grouped[group_label(widget, snapshot, account, commodity, tag)] += value
+    return dict(grouped), incomplete
+
+
+def _rows(
+    widget: WidgetConfig, grouped: dict[str, Decimal]
+) -> tuple[list[dict[str, Any]], Decimal]:
+    items = [(label, amount) for label, amount in grouped.items() if amount != 0]
+    if widget.filter_group is not None and widget.filter_by is None:
+        items = [(label, amount) for label, amount in items if label == widget.filter_group]
+    total = sum((amount for _, amount in items), ZERO)
+    items.sort(key=lambda item: (-abs(item[1]), item[0]))
+    if widget.limit is not None:
+        items = items[: widget.limit]
+    rows = [
+        {
+            "label": label,
+            "amount": dec_str(amount),
+            "percent": dec_str((amount / total * 100).quantize(Decimal("0.01")))
+            if total != 0
+            else None,
+        }
+        for label, amount in items
+    ]
+    return rows, total
+
+
+def _balance_positions(
+    widget: WidgetConfig, snapshot: Snapshot, as_of: date
+) -> dict[_AggKey, Decimal]:
+    positions: dict[_AggKey, Decimal] = defaultdict(Decimal)
+    for txn in snapshot.transactions:
+        if txn.date > as_of:
+            break
+        txn_tags = set(txn.tags or set())
+        for posting in txn.postings:
+            if posting.units is None or posting.units.number is None:
+                continue
+            if not _selected(widget, posting.account, posting.units.currency, txn_tags):
+                continue
+            for key in _posting_keys(widget, posting.account, posting, txn_tags):
+                positions[key] += posting.units.number
+    return dict(positions)
+
+
+def _widget_buckets(
+    widget: WidgetConfig,
+    snapshot: Snapshot,
+    *,
+    period: str,
+    granularity: str,
+    as_of: date,
+) -> list[Bucket]:
+    first = snapshot.transactions[0].date if snapshot.transactions else None
+    return make_buckets(widget.range or period, widget.granularity or granularity, as_of, first)
+
+
+def _series_widget(
+    widget: WidgetConfig,
+    snapshot: Snapshot,
+    *,
+    period: str,
+    granularity: str,
+    currency: str,
+    as_of: date,
+) -> dict[str, Any]:
+    buckets = _widget_buckets(
+        widget, snapshot, period=period, granularity=granularity, as_of=as_of
+    )
+    per_bucket: list[tuple[dict[str, Decimal], bool]] = []
+    warnings: dict[tuple[str, str, str], Any] = {}
+    if widget.measure == "balance":
+        positions: dict[_AggKey, Decimal] = defaultdict(Decimal)
+        txns = snapshot.transactions
+        index = 0
+        for bucket in buckets:
+            while index < len(txns) and txns[index].date <= bucket.end:
+                txn = txns[index]
+                index += 1
+                txn_tags = set(txn.tags or set())
+                for posting in txn.postings:
+                    if posting.units is None or posting.units.number is None:
+                        continue
+                    if not _selected(
+                        widget, posting.account, posting.units.currency, txn_tags
+                    ):
+                        continue
+                    for key in _posting_keys(widget, posting.account, posting, txn_tags):
+                        positions[key] += posting.units.number
+            converter = Converter(snapshot.prices, widget.conversion, currency, bucket.end)
+            per_bucket.append(_grouped_values(widget, snapshot, dict(positions), converter))
+            warnings.update(converter.warnings)
+    else:
+        per_bucket = _flow_buckets(widget, snapshot, buckets, currency, warnings)
+
+    labels = sorted(
+        {label for grouped, _ in per_bucket for label in grouped},
+        key=lambda label: (
+            -abs(per_bucket[-1][0].get(label, ZERO)) if per_bucket else ZERO,
+            label,
+        ),
+    )
+    if widget.filter_group is not None and widget.filter_by is None:
+        labels = [label for label in labels if label == widget.filter_group]
+    series = [
+        {
+            "label": label,
+            "points": [
+                {
+                    "date": bucket.end.isoformat(),
+                    "label": bucket.label,
+                    "value": dec_str(grouped.get(label, ZERO)),
+                    "incomplete": incomplete,
+                }
+                for bucket, (grouped, incomplete) in zip(buckets, per_bucket, strict=True)
+            ],
+        }
+        for label in labels
+    ]
+    return {"series": series, "warnings": [w.as_dict() for w in warnings.values()]}
+
+
+def _flow_buckets(
+    widget: WidgetConfig,
+    snapshot: Snapshot,
+    buckets: list[Bucket],
+    currency: str,
+    warnings: dict[tuple[str, str, str], Any],
+) -> list[tuple[dict[str, Decimal], bool]]:
+    converters = [
+        Converter(snapshot.prices, widget.conversion, currency, bucket.end)
+        for bucket in buckets
+    ]
+    grouped: list[dict[str, Decimal]] = [defaultdict(Decimal) for _ in buckets]
+    incomplete = [False] * len(buckets)
+    starts = [bucket.start for bucket in buckets]
+    for txn in snapshot.transactions:
+        if not buckets or txn.date < buckets[0].start or txn.date > buckets[-1].end:
+            continue
+        index = bisect_right(starts, txn.date) - 1
+        txn_tags = set(txn.tags or set())
+        for posting in txn.postings:
+            if posting.units is None or posting.units.number is None:
+                continue
+            if not _selected(widget, posting.account, posting.units.currency, txn_tags):
+                continue
+            if not _passes_filter(
+                widget, snapshot, posting.account, posting.units.currency, None
+            ):
+                continue
+            cost_number = posting.cost.number if posting.cost else None
+            cost_currency = posting.cost.currency if posting.cost else None
+            value = converters[index].value(
+                Position(posting.units.number, posting.units.currency, cost_number, cost_currency)
+            )
+            if value is None:
+                incomplete[index] = True
+                continue
+            if widget.value == "absolute":
+                value = abs(value)
+            for key in _posting_keys(widget, posting.account, posting, txn_tags):
+                grouped[index][
+                    group_label(widget, snapshot, key[0], key[1], key[4])
+                ] += value
+    for converter in converters:
+        warnings.update(converter.warnings)
+    return [(dict(group), flag) for group, flag in zip(grouped, incomplete, strict=True)]
+
+
+def _bars_widget(
+    widget: WidgetConfig,
+    snapshot: Snapshot,
+    *,
+    period: str,
+    granularity: str,
+    currency: str,
+    as_of: date,
+) -> dict[str, Any]:
+    buckets = _widget_buckets(
+        widget, snapshot, period=period, granularity=granularity, as_of=as_of
+    )
+    warnings: dict[tuple[str, str, str], Any] = {}
+    per_bucket = _flow_buckets(widget, snapshot, buckets, currency, warnings)
+    totals: dict[str, Decimal] = defaultdict(Decimal)
+    for grouped, _ in per_bucket:
+        for label, amount in grouped.items():
+            totals[label] += amount
+    labels = sorted(totals, key=lambda label: (-abs(totals[label]), label))
+    if widget.filter_group is not None and widget.filter_by is None:
+        labels = [label for label in labels if label == widget.filter_group]
+    return {
+        "buckets": [
+            {
+                "label": bucket.label,
+                "start": bucket.start.isoformat(),
+                "end": bucket.end.isoformat(),
+                "values": [
+                    {"label": label, "value": dec_str(grouped.get(label, ZERO))}
+                    for label in labels
+                ],
+                "incomplete": incomplete,
+            }
+            for bucket, (grouped, incomplete) in zip(buckets, per_bucket, strict=True)
+        ],
+        "warnings": [w.as_dict() for w in warnings.values()],
+    }
+
+
+def _compute_widget(
+    widget: WidgetConfig,
+    snapshot: Snapshot,
+    *,
+    period: str,
+    granularity: str,
+    currency: str,
+    as_of: date,
+) -> dict[str, Any]:
+    widget_currency = widget.currency or currency
+    base: dict[str, Any] = {
+        "title": widget.title,
+        "type": widget.type,
+        "currency": widget_currency,
+        "error": widget.error,
+        "rows": [],
+        "series": [],
+        "buckets": [],
+        "total": None,
+        "incomplete": False,
+        "warnings": [],
+    }
+    if widget.error:
+        return base
+    try:
+        if widget.type in ("allocation", "table", "top"):
+            converter = Converter(snapshot.prices, widget.conversion, widget_currency, as_of)
+            positions = _balance_positions(widget, snapshot, as_of)
+            grouped, incomplete = _grouped_values(widget, snapshot, positions, converter)
+            rows, total = _rows(widget, grouped)
+            base.update(
+                rows=rows,
+                total=dec_str(total),
+                incomplete=incomplete,
+                warnings=[w.as_dict() for w in converter.warnings.values()],
+            )
+        elif widget.type == "series":
+            base.update(
+                _series_widget(
+                    widget,
+                    snapshot,
+                    period=period,
+                    granularity=granularity,
+                    currency=widget_currency,
+                    as_of=as_of,
+                )
+            )
+        elif widget.type == "bars":
+            base.update(
+                _bars_widget(
+                    widget,
+                    snapshot,
+                    period=period,
+                    granularity=granularity,
+                    currency=widget_currency,
+                    as_of=as_of,
+                )
+            )
+    except Exception as exc:  # one bad widget must not break the page
+        base["error"] = f"Widget {widget.title!r} failed: {exc}"
+    return base
+
+
+def _overview(
+    snapshot: Snapshot,
+    *,
+    period: str,
+    granularity: str,
+    currency: str,
+    as_of: date,
+) -> dict[str, Any]:
+    first = snapshot.transactions[0].date if snapshot.transactions else None
+    buckets = make_buckets(period, granularity, as_of, first)
+    warnings: dict[tuple[str, str, str], Any] = {}
+
+    # Net worth (Assets + Liabilities, signed) at each bucket end,
+    # market and book (cost), computed incrementally.
+    positions: dict[tuple[str, str, Decimal | None, str | None], Decimal] = defaultdict(
+        Decimal
+    )
+    txns = snapshot.transactions
+    index = 0
+    net_worth: list[dict[str, Any]] = []
+    for bucket in buckets:
+        while index < len(txns) and txns[index].date <= bucket.end:
+            txn = txns[index]
+            index += 1
+            for posting in txn.postings:
+                if posting.account.split(":", 1)[0] not in ("Assets", "Liabilities"):
+                    continue
+                if posting.units is None or posting.units.number is None:
+                    continue
+                cost_number = posting.cost.number if posting.cost else None
+                cost_currency = posting.cost.currency if posting.cost else None
+                key = (posting.account, posting.units.currency, cost_number, cost_currency)
+                positions[key] += posting.units.number
+        totals: dict[str, Decimal] = {}
+        incomplete = False
+        for mode in ("market", "cost"):
+            converter = Converter(snapshot.prices, mode, currency, bucket.end)
+            total = ZERO
+            for (_account, commodity, cost_number, cost_currency), units in positions.items():
+                if units == 0:
+                    continue
+                value = converter.value(Position(units, commodity, cost_number, cost_currency))
+                if value is None:
+                    incomplete = True
+                else:
+                    total += value
+            totals[mode] = total
+            warnings.update(converter.warnings)
+        net_worth.append(
+            {
+                "date": bucket.end.isoformat(),
+                "label": bucket.label,
+                "market": dec_str(totals["market"]),
+                "book": dec_str(totals["cost"]),
+                "incomplete": incomplete,
+            }
+        )
+
+    # Income vs expenses flow per bucket, converted at bucket-end rates
+    # (same convention as the income statement).
+    converters = [
+        Converter(snapshot.prices, "market", currency, bucket.end) for bucket in buckets
+    ]
+    income = [ZERO] * len(buckets)
+    expenses = [ZERO] * len(buckets)
+    flow_incomplete = [False] * len(buckets)
+    starts = [bucket.start for bucket in buckets]
+    for txn in txns:
+        if not buckets or txn.date < buckets[0].start or txn.date > buckets[-1].end:
+            continue
+        bucket_index = bisect_right(starts, txn.date) - 1
+        for posting in txn.postings:
+            root = posting.account.split(":", 1)[0]
+            if root not in ("Income", "Expenses"):
+                continue
+            if posting.units is None or posting.units.number is None:
+                continue
+            cost_number = posting.cost.number if posting.cost else None
+            cost_currency = posting.cost.currency if posting.cost else None
+            value = converters[bucket_index].value(
+                Position(posting.units.number, posting.units.currency, cost_number, cost_currency)
+            )
+            if value is None:
+                flow_incomplete[bucket_index] = True
+            elif root == "Income":
+                income[bucket_index] -= value
+            else:
+                expenses[bucket_index] += value
+    for converter in converters:
+        warnings.update(converter.warnings)
+    income_expenses = [
+        {
+            "label": bucket.label,
+            "start": bucket.start.isoformat(),
+            "end": bucket.end.isoformat(),
+            "income": dec_str(income[i]),
+            "expenses": dec_str(expenses[i]),
+            "incomplete": flow_incomplete[i],
+        }
+        for i, bucket in enumerate(buckets)
+    ]
+    return {
+        "net_worth": net_worth,
+        "income_expenses": income_expenses,
+        "warnings": [w.as_dict() for w in warnings.values()],
+    }
+
+
+def dashboard(
+    snapshot: Snapshot,
+    widgets: list[WidgetConfig],
+    *,
+    period: str,
+    granularity: str | None,
+    currency: str,
+    as_of: date,
+) -> dict[str, Any]:
+    effective_granularity = granularity or default_granularity(period)
+    return {
+        "snapshot_id": snapshot.snapshot_id,
+        "currency": currency,
+        "as_of": as_of.isoformat(),
+        "period": period,
+        "granularity": effective_granularity,
+        "overview": _overview(
+            snapshot,
+            period=period,
+            granularity=effective_granularity,
+            currency=currency,
+            as_of=as_of,
+        ),
+        "widgets": [
+            _compute_widget(
+                widget,
+                snapshot,
+                period=period,
+                granularity=effective_granularity,
+                currency=currency,
+                as_of=as_of,
+            )
+            for widget in widgets
+        ],
+    }

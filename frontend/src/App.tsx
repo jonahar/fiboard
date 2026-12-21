@@ -10,7 +10,15 @@ import {
 } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, type HoldingRow, type Status, type Transaction, type TreeNode } from "./api";
+import {
+  api,
+  type DashboardWidget,
+  type HoldingRow,
+  type Status,
+  type Transaction,
+  type TreeNode,
+} from "./api";
+import { Donut, GroupedBars, LineChart } from "./charts";
 import { searchAccounts } from "./account-search";
 import { filterCurrencies } from "./currency";
 import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
@@ -27,6 +35,12 @@ interface ReportSearch {
   to?: string;
   preset?: string;
 }
+interface DashboardSearch {
+  period?: string;
+  granularity?: string;
+  currency?: string;
+  as_of?: string;
+}
 interface JournalSearch {
   account?: string;
   tag?: string;
@@ -41,6 +55,12 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   component: IndexRedirect,
+});
+const dashboardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/dashboard",
+  validateSearch: (s: Record<string, unknown>): DashboardSearch => s as DashboardSearch,
+  component: DashboardPage,
 });
 const balanceRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -82,6 +102,7 @@ const journalRoute = createRoute({
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     indexRoute,
+    dashboardRoute,
     balanceRoute,
     incomeRoute,
     holdingsRoute,
@@ -124,6 +145,7 @@ function Shell() {
   const [navOpen, setNavOpen] = useState(false);
 
   const nav = [
+    { to: "/dashboard", label: "Dashboard" },
     { to: "/balance-sheet", label: "Balance Sheet" },
     { to: "/income-statement", label: "Income Statement" },
     { to: "/holdings", label: "Holdings" },
@@ -1245,6 +1267,284 @@ function FuzzyAutocomplete({
         </ul>
       )}
     </div>
+  );
+}
+
+function Segmented({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+}) {
+  return (
+    <div className="flex rounded-full bg-card p-1 ring-1 ring-line" role="group" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          onClick={() => onChange(option.value)}
+          aria-pressed={value === option.value}
+          className={`rounded-full px-3 py-1 text-sm transition ${
+            value === option.value ? "bg-accent-soft font-medium text-accent" : "text-muted"
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const DASHBOARD_STARTER = `# Add your own charts in beanlens.toml, next to your ledger:
+[[dashboard.widgets]]
+type = "allocation"
+title = "By category"
+accounts = ["Assets"]
+group_by = ["account-metadata:category", "commodity-metadata:category"]
+default_label = "Uncategorized"
+
+[[dashboard.widgets]]
+type = "allocation"
+title = "By location"
+accounts = ["Assets"]
+group_by = "account-metadata:location"
+default_label = "Unspecified"`;
+
+function WidgetCard({ widget }: { widget: DashboardWidget }) {
+  const warnings = widget.warnings.filter((w) => w.severity === "warning");
+  return (
+    <Card>
+      <h3 className="mb-3 font-semibold">{widget.title}</h3>
+      {widget.error ? (
+        <p className="text-sm text-error-ink">{widget.error}</p>
+      ) : widget.type === "allocation" ? (
+        widget.rows.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted">No balances match.</p>
+        ) : (
+          <Donut rows={widget.rows} currency={widget.currency} total={widget.total} />
+        )
+      ) : widget.type === "series" ? (
+        <LineChart
+          currency={widget.currency}
+          series={widget.series.map((s) => ({
+            label: s.label,
+            points: s.points.map((p) => ({
+              label: p.label,
+              value: Number(p.value),
+              incomplete: p.incomplete,
+            })),
+          }))}
+        />
+      ) : widget.type === "bars" ? (
+        <GroupedBars
+          currency={widget.currency}
+          buckets={widget.buckets.map((b) => ({
+            label: b.label,
+            incomplete: b.incomplete,
+            values: b.values.map((v) => ({ label: v.label, value: Number(v.value) })),
+          }))}
+        />
+      ) : widget.rows.length === 0 ? (
+        <p className="py-6 text-center text-sm text-muted">No balances match.</p>
+      ) : (
+        <ul className="space-y-1.5 text-sm">
+          {widget.rows.map((row) => (
+            <li key={row.label} className="flex items-baseline gap-3">
+              <span className="min-w-0 flex-1 truncate" title={row.label}>
+                {row.label}
+              </span>
+              <span className="tabular">{formatMoney(row.amount, widget.currency)}</span>
+              <span className="tabular w-14 text-right text-muted">
+                {row.percent !== null ? `${Number(row.percent).toFixed(1)}%` : "—"}
+              </span>
+            </li>
+          ))}
+          {widget.total !== null && (
+            <li className="flex items-baseline gap-3 border-t border-line pt-1.5 font-medium">
+              <span className="flex-1">Total</span>
+              <span className="tabular">{formatMoney(widget.total, widget.currency)}</span>
+              <span className="w-14" />
+            </li>
+          )}
+        </ul>
+      )}
+      {!widget.error && widget.incomplete && (
+        <p className="mt-2 text-xs text-warn-ink">
+          Incomplete — some amounts had no price and are excluded.
+        </p>
+      )}
+      {warnings.map((w, i) => (
+        <p key={i} className="mt-1 text-xs text-warn-ink">
+          {w.message}
+        </p>
+      ))}
+    </Card>
+  );
+}
+
+function DashboardPage() {
+  const search = dashboardRoute.useSearch();
+  const navigate = useNavigate({ from: dashboardRoute.fullPath });
+  const status = useStatus();
+  const period = search.period ?? "12m";
+  const currency = search.currency ?? status?.default_currency;
+  const query = useQuery({
+    queryKey: ["dashboard", search, status?.snapshot_id],
+    queryFn: () =>
+      api.dashboard({
+        period,
+        granularity: search.granularity,
+        currency,
+        as_of: search.as_of,
+      }),
+    enabled: !!status,
+  });
+  const data = query.data;
+  const granularity =
+    search.granularity ??
+    data?.granularity ??
+    (period === "5y" || period === "all" ? "quarterly" : "monthly");
+  const patch = (p: DashboardSearch) =>
+    void navigate({ search: (s) => ({ ...s, ...p }) });
+  const inputClass =
+    "rounded-full bg-card px-3 py-1.5 text-sm ring-1 ring-line outline-none focus:ring-accent";
+  const lastPoint = data?.overview.net_worth[data.overview.net_worth.length - 1];
+  const gain =
+    lastPoint !== undefined
+      ? String(Number(lastPoint.market) - Number(lastPoint.book))
+      : null;
+
+  return (
+    <>
+      <h1 className="mb-4 text-xl font-semibold">Dashboard</h1>
+      <div className="mb-6 flex flex-wrap items-center gap-2">
+        <Segmented
+          label="Period"
+          value={period}
+          onChange={(value) => patch({ period: value })}
+          options={[
+            { value: "6m", label: "6M" },
+            { value: "12m", label: "12M" },
+            { value: "2y", label: "2Y" },
+            { value: "5y", label: "5Y" },
+            { value: "all", label: "All" },
+          ]}
+        />
+        <Segmented
+          label="Granularity"
+          value={granularity}
+          onChange={(value) => patch({ granularity: value })}
+          options={[
+            { value: "monthly", label: "Monthly" },
+            { value: "quarterly", label: "Quarterly" },
+            { value: "yearly", label: "Yearly" },
+          ]}
+        />
+        <CurrencyCombobox
+          value={currency ?? ""}
+          currencies={status?.conversion_currencies ?? [currency ?? ""]}
+          pinned={status?.operating_currencies ?? []}
+          onChange={(c) => patch({ currency: c })}
+          inputClass={inputClass}
+        />
+        <label className="flex items-center gap-2 text-sm text-muted">
+          As of
+          <input
+            type="date"
+            className={inputClass}
+            value={search.as_of ?? todayIso()}
+            onChange={(e) => patch({ as_of: e.target.value })}
+          />
+        </label>
+      </div>
+      {query.isLoading && <p className="text-muted">Loading…</p>}
+      {query.isError && <p className="text-error-ink">Failed to load dashboard.</p>}
+      {data && (
+        <>
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">
+            Overview
+          </h2>
+          {lastPoint && (
+            <div className="mb-4 grid gap-3 sm:grid-cols-3">
+              <Headline
+                label="Net worth (market)"
+                amount={lastPoint.market}
+                currency={data.currency}
+                accent
+              />
+              <Headline label="Net worth (book)" amount={lastPoint.book} currency={data.currency} />
+              <Headline label="Unrealized gain" amount={gain} currency={data.currency} />
+            </div>
+          )}
+          <div className="grid items-start gap-3 lg:grid-cols-2">
+            <Card>
+              <h3 className="mb-3 font-semibold">Net worth</h3>
+              <LineChart
+                currency={data.currency}
+                series={[
+                  {
+                    label: "Market",
+                    points: data.overview.net_worth.map((p) => ({
+                      label: p.label,
+                      value: Number(p.market),
+                      incomplete: p.incomplete,
+                    })),
+                  },
+                  {
+                    label: "Book",
+                    points: data.overview.net_worth.map((p) => ({
+                      label: p.label,
+                      value: Number(p.book),
+                      incomplete: p.incomplete,
+                    })),
+                  },
+                ]}
+              />
+            </Card>
+            <Card>
+              <h3 className="mb-3 font-semibold">Income vs expenses</h3>
+              <GroupedBars
+                currency={data.currency}
+                buckets={data.overview.income_expenses.map((b) => ({
+                  label: b.label,
+                  incomplete: b.incomplete,
+                  values: [
+                    { label: "Income", value: Number(b.income) },
+                    { label: "Expenses", value: Number(b.expenses) },
+                  ],
+                }))}
+              />
+            </Card>
+          </div>
+          <h2 className="mb-3 mt-8 text-sm font-semibold uppercase tracking-wide text-muted">
+            Custom
+          </h2>
+          {data.widgets.length === 0 ? (
+            <Card>
+              <p className="mb-3 text-sm text-muted">
+                No custom charts yet. Declare your own breakdowns in{" "}
+                <code className="font-mono text-[13px]">beanlens.toml</code> next to your
+                ledger — grouping can follow your account structure or metadata you
+                annotate in the ledger:
+              </p>
+              <pre className="overflow-x-auto rounded-lg bg-canvas p-3 font-mono text-xs leading-relaxed">
+                {DASHBOARD_STARTER}
+              </pre>
+            </Card>
+          ) : (
+            <div className="grid items-start gap-3 lg:grid-cols-2">
+              {data.widgets.map((widget, i) => (
+                <WidgetCard key={`${widget.title}-${i}`} widget={widget} />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </>
   );
 }
 

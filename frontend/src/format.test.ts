@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatMoney, formatPercent, formatUnits } from "./format";
+import { formatCompactMoney, formatMoney, formatPercent, formatUnits } from "./format";
 
 describe("formatMoney", () => {
   it("formats decimal strings with currency", () => {
@@ -15,6 +15,13 @@ describe("formatPercent", () => {
     expect(formatPercent("32.92")).toBe("+32.9%");
     expect(formatPercent("-5")).toBe("-5.0%");
     expect(formatPercent(null)).toBe("—");
+  });
+});
+
+describe("formatCompactMoney", () => {
+  it("compacts large axis values", () => {
+    expect(formatCompactMoney(1_200_000, "USD")).toContain("1.2M");
+    expect(formatCompactMoney(340_000, "USD")).toContain("340K");
   });
 });
 

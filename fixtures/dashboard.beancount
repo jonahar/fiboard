@@ -1,0 +1,77 @@
+option "title" "Dashboard Fixture"
+option "operating_currency" "USD"
+
+2024-01-01 commodity USD
+  category: "Cash"
+
+2024-01-01 commodity ACME
+  category: "Equities"
+  issuer: "Acme Corp"
+  risk: "true"
+
+2024-01-01 commodity BNDX
+  category: "Bonds"
+  issuer: "Treasury"
+  risk: "false"
+
+2024-01-01 open Assets:Bank:Checking USD
+  location: "Domestic"
+  category: "Cash"
+  risk: "false"
+
+2024-01-01 open Assets:Broker:Main
+  location: "Abroad"
+
+2024-01-01 open Assets:Broker:Sweep USD
+2024-01-01 open Assets:Wallet EUR
+2024-01-01 open Liabilities:Card USD
+2024-01-01 open Equity:Opening-Balances
+2024-01-01 open Income:Salary USD
+2024-01-01 open Expenses:Food USD
+2024-01-01 open Expenses:Rent USD
+
+2024-01-01 price EUR 1.10 USD
+
+2024-01-01 * "Opening balances"
+  Assets:Bank:Checking    10000.00 USD
+  Assets:Broker:Sweep      2000.00 USD
+  Assets:Wallet             100.00 EUR
+  Equity:Opening-Balances
+
+2024-01-15 * "Buy ACME" #investing
+  Assets:Broker:Main       10 ACME {100.00 USD}
+  Assets:Broker:Sweep
+
+2024-01-15 * "Buy BNDX" #investing
+  Assets:Broker:Main        5 BNDX {200.00 USD}
+  Assets:Bank:Checking
+
+2024-01-31 price ACME 110.00 USD
+2024-01-31 price BNDX 210.00 USD
+2024-01-31 price EUR 1.10 USD
+
+2024-02-01 * "Salary" #work
+  Assets:Bank:Checking     3000.00 USD
+  Income:Salary
+
+2024-02-05 * "Groceries"
+  Expenses:Food             200.00 USD
+  Liabilities:Card
+
+2024-02-06 * "Rent"
+  Expenses:Rent            1000.00 USD
+  Assets:Bank:Checking
+
+2024-02-29 price ACME 120.00 USD
+2024-02-29 price BNDX 200.00 USD
+2024-02-29 price EUR 1.20 USD
+
+2024-03-01 * "Salary" #work
+  Assets:Bank:Checking     3000.00 USD
+  Income:Salary
+
+2024-03-05 * "Groceries"
+  Expenses:Food             300.00 USD
+  Assets:Bank:Checking
+
+2024-03-31 price ACME 130.00 USD

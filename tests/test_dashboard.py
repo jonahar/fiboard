@@ -1,0 +1,264 @@
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from beanlens.app import create_app
+from beanlens.config import WidgetConfig, WidgetGroup, load_config
+from beanlens.core import load_snapshot
+from beanlens.dashboard import account_matches, dashboard, make_buckets
+from beanlens.service import LedgerService
+
+FIXTURES = Path(__file__).parent.parent / "fixtures"
+AS_OF = date(2024, 3, 31)
+
+
+@pytest.fixture(scope="module")
+def snap():
+    return load_snapshot(FIXTURES / "dashboard.beancount")
+
+
+def run(snap, widgets, **kwargs):
+    return dashboard(
+        snap,
+        widgets,
+        period=kwargs.pop("period", "all"),
+        granularity=kwargs.pop("granularity", "monthly"),
+        currency="USD",
+        as_of=AS_OF,
+        **kwargs,
+    )
+
+
+def rows_by_label(widget):
+    return {row["label"]: Decimal(row["amount"]) for row in widget["rows"]}
+
+
+def test_snapshot_metadata(snap):
+    assert snap.account_meta["Assets:Bank:Checking"]["location"] == "Domestic"
+    assert snap.account_meta["Assets:Broker:Main"] == {"location": "Abroad"}
+    assert snap.commodity_meta["ACME"]["category"] == "Equities"
+    assert "Assets:Wallet" not in snap.account_meta
+
+
+def test_overview_net_worth_market_vs_book(snap):
+    overview = run(snap, [])["overview"]
+    points = overview["net_worth"]
+    assert [p["label"] for p in points] == ["Jan 2024", "Feb 2024", "Mar 2024"]
+    assert Decimal(points[-1]["market"]) == Decimal("16920")
+    assert Decimal(points[-1]["book"]) == Decimal("16620")
+    assert Decimal(points[0]["market"]) == Decimal("12260")
+    assert all(not p["incomplete"] for p in points)
+
+
+def test_overview_income_expenses_buckets(snap):
+    buckets = run(snap, [])["overview"]["income_expenses"]
+    assert [(b["income"], b["expenses"]) for b in buckets] == [
+        ("0", "0"),
+        ("3000", "1200"),
+        ("3000", "300"),
+    ]
+
+
+def test_allocation_metadata_fallback_chain(snap):
+    widget = WidgetConfig(
+        type="allocation",
+        title="Category",
+        group_by=["account-metadata:category", "commodity-metadata:category"],
+        default_label="Uncategorized",
+    )
+    result = run(snap, [widget])["widgets"][0]
+    # Checking: account metadata. Sweep: USD commodity metadata.
+    # ACME/BNDX: commodity metadata. Wallet EUR: neither -> default.
+    assert rows_by_label(result) == {
+        "Cash": Decimal("14700"),
+        "Equities": Decimal("1300"),
+        "Bonds": Decimal("1000"),
+        "Uncategorized": Decimal("120"),
+    }
+    assert Decimal(result["total"]) == Decimal("17120")
+    cash = next(r for r in result["rows"] if r["label"] == "Cash")
+    assert Decimal(cash["percent"]) == Decimal("85.86")
+
+
+def test_allocation_location_default_label(snap):
+    widget = WidgetConfig(
+        type="allocation",
+        title="Location",
+        group_by=["account-metadata:location"],
+        default_label="Unspecified",
+    )
+    result = run(snap, [widget])["widgets"][0]
+    assert rows_by_label(result) == {
+        "Domestic": Decimal("13700"),
+        "Abroad": Decimal("2300"),
+        "Unspecified": Decimal("1120"),
+    }
+
+
+def test_labels_mapping(snap):
+    widget = WidgetConfig(
+        type="allocation",
+        title="Risk",
+        group_by=["account-metadata:risk", "commodity-metadata:risk"],
+        labels={"true": "Exposed", "false": "Not Exposed"},
+        default_label="Not Exposed",
+    )
+    result = run(snap, [widget])["widgets"][0]
+    assert rows_by_label(result) == {
+        "Exposed": Decimal("1300"),
+        "Not Exposed": Decimal("15820"),
+    }
+
+
+def test_explicit_groups_and_other(snap):
+    widget = WidgetConfig(
+        type="allocation",
+        title="Groups",
+        groups=[
+            WidgetGroup("Bank", ["Assets:Bank"]),
+            WidgetGroup("Broker", ["Assets:Broker:*"]),
+        ],
+    )
+    result = run(snap, [widget])["widgets"][0]
+    assert rows_by_label(result) == {
+        "Bank": Decimal("13700"),
+        "Broker": Decimal("3300"),
+        "Other": Decimal("120"),
+    }
+
+
+def test_table_filter_group_with_filter_by(snap):
+    widget = WidgetConfig(
+        type="table",
+        title="Cash",
+        group_by=["account"],
+        filter_by=["account-metadata:category", "commodity-metadata:category"],
+        filter_group="Cash",
+    )
+    result = run(snap, [widget])["widgets"][0]
+    assert rows_by_label(result) == {
+        "Assets:Bank:Checking": Decimal("13700"),
+        "Assets:Broker:Sweep": Decimal("1000"),
+    }
+    assert Decimal(result["total"]) == Decimal("14700")
+
+
+def test_table_absolute_value_and_top_limit(snap):
+    liab = WidgetConfig(
+        type="table",
+        title="Liabilities",
+        accounts=["Liabilities"],
+        group_by=["account"],
+        value="absolute",
+    )
+    top = WidgetConfig(
+        type="top",
+        title="Top categories",
+        group_by=["account-metadata:category", "commodity-metadata:category"],
+        default_label="Uncategorized",
+        limit=2,
+    )
+    results = run(snap, [liab, top])["widgets"]
+    assert rows_by_label(results[0]) == {"Liabilities:Card": Decimal("200")}
+    assert [r["label"] for r in results[1]["rows"]] == ["Cash", "Equities"]
+    # Total still covers all groups, not just the shown rows.
+    assert Decimal(results[1]["total"]) == Decimal("17120")
+
+
+def test_series_balance_and_bars_flow(snap):
+    series = WidgetConfig(
+        type="series",
+        title="Assets vs liabilities",
+        accounts=["Assets", "Liabilities"],
+        group_by=["account:1"],
+        range="all",
+    )
+    bars = WidgetConfig(
+        type="bars",
+        title="Expenses",
+        accounts=["Expenses"],
+        group_by=["account:2"],
+        range="all",
+    )
+    results = run(snap, [series, bars])["widgets"]
+    by_label = {s["label"]: s["points"] for s in results[0]["series"]}
+    assert Decimal(by_label["Assets"][-1]["value"]) == Decimal("17120")
+    assert Decimal(by_label["Liabilities"][-1]["value"]) == Decimal("-200")
+    feb = results[1]["buckets"][1]
+    assert {v["label"]: Decimal(v["value"]) for v in feb["values"]} == {
+        "Food": Decimal("200"),
+        "Rent": Decimal("1000"),
+    }
+
+
+def test_account_patterns():
+    assert account_matches("Assets:Bank", "Assets:Bank:Checking")
+    assert account_matches("Assets:Bank", "Assets:Bank")
+    assert not account_matches("Assets:Bank", "Assets:Banking")
+    assert account_matches("Assets:Broker:*", "Assets:Broker:Main:Sub")
+    assert account_matches("Assets:*:Checking", "Assets:Bank:Checking")
+    assert not account_matches("Assets:*:Checking", "Assets:Bank:Sub:Checking")
+
+
+def test_buckets_period_and_granularity():
+    buckets = make_buckets("12m", "monthly", date(2026, 12, 21), None)
+    assert len(buckets) == 12
+    assert buckets[-1].end == date(2026, 12, 21)
+    quarterly = make_buckets("5y", "quarterly", date(2026, 12, 21), None)
+    assert len(quarterly) == 20
+    assert quarterly[-1].label == "2026 Q4"
+
+
+def test_invalid_widget_config_is_diagnostic_and_error_card(tmp_path):
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text((FIXTURES / "dashboard.beancount").read_text())
+    (tmp_path / "beanlens.toml").write_text(
+        """
+        default_page = "dashboard"
+
+        [[dashboard.widgets]]
+        type = "allocation"
+        title = "Broken"
+        group_by = ["nonsense:thing"]
+        bogus_field = 1
+
+        [[dashboard.widgets]]
+        type = "allocation"
+        title = "Location"
+        group_by = "account-metadata:location"
+        default_label = "Unspecified"
+        """
+    )
+    config = load_config(ledger)
+    assert config.settings.default_page == "dashboard"
+    assert len(config.errors) == 1
+    assert "Broken" in config.errors[0]
+
+    client = TestClient(create_app(LedgerService(ledger)))
+    response = client.get(
+        "/api/v1/dashboard",
+        params={"period": "all", "granularity": "monthly", "as_of": "2024-03-31"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["widgets"][0]["error"]
+    assert body["widgets"][0]["rows"] == []
+    # The valid widget still computes.
+    assert rows_by_label(body["widgets"][1])["Domestic"] == Decimal("13700")
+    diagnostics = client.get("/api/v1/diagnostics").json()["diagnostics"]
+    assert any(d["kind"] == "ConfigError" for d in diagnostics)
+
+
+def test_dashboard_endpoint_defaults(tmp_path):
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text((FIXTURES / "dashboard.beancount").read_text())
+    client = TestClient(create_app(LedgerService(ledger)))
+    body = client.get("/api/v1/dashboard", params={"as_of": "2024-03-31"}).json()
+    assert body["period"] == "12m"
+    assert body["granularity"] == "monthly"
+    assert body["currency"] == "USD"
+    assert body["widgets"] == []
+    assert len(body["overview"]["net_worth"]) == 12

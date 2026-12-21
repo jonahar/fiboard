@@ -226,6 +226,10 @@ class Snapshot:
     prices: PriceBook = field(init=False)
     accounts_open: dict[str, date] = field(default_factory=dict)
     accounts_closed: dict[str, date] = field(default_factory=dict)
+    # Metadata from `open` directives, by account (filename/lineno stripped).
+    account_meta: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Metadata from `commodity` directives, by commodity.
+    commodity_meta: dict[str, dict[str, Any]] = field(default_factory=dict)
     transactions: list[Any] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -233,8 +237,23 @@ class Snapshot:
         for entry in self.entries:
             if isinstance(entry, data.Open):
                 self.accounts_open.setdefault(entry.account, entry.date)
+                meta = {
+                    key: value
+                    for key, value in (entry.meta or {}).items()
+                    if key not in ("filename", "lineno")
+                }
+                if meta:
+                    self.account_meta.setdefault(entry.account, meta)
             elif isinstance(entry, data.Close):
                 self.accounts_closed[entry.account] = entry.date
+            elif isinstance(entry, data.Commodity):
+                meta = {
+                    key: value
+                    for key, value in (entry.meta or {}).items()
+                    if key not in ("filename", "lineno")
+                }
+                if meta:
+                    self.commodity_meta.setdefault(entry.currency, meta)
             elif isinstance(entry, data.Transaction):
                 self.transactions.append(entry)
         self.transactions.sort(key=lambda t: (t.date, t.meta.get("lineno", 0)))

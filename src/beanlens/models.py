@@ -176,3 +176,80 @@ class AccountModel(BaseModel):
 class AccountsModel(BaseModel):
     snapshot_id: str
     accounts: list[AccountModel]
+
+
+class NetWorthPointModel(BaseModel):
+    date: str
+    label: str
+    market: str
+    book: str
+    incomplete: bool
+
+
+class IncomeExpensesBucketModel(BaseModel):
+    label: str
+    start: str
+    end: str
+    income: str
+    expenses: str
+    incomplete: bool
+
+
+class OverviewModel(BaseModel):
+    net_worth: list[NetWorthPointModel]
+    income_expenses: list[IncomeExpensesBucketModel]
+    warnings: list[WarningModel]
+
+
+class WidgetRowModel(BaseModel):
+    label: str
+    amount: str
+    percent: str | None
+
+
+class WidgetPointModel(BaseModel):
+    date: str
+    label: str
+    value: str
+    incomplete: bool
+
+
+class WidgetSeriesModel(BaseModel):
+    label: str
+    points: list[WidgetPointModel]
+
+
+class WidgetBucketValueModel(BaseModel):
+    label: str
+    value: str
+
+
+class WidgetBucketModel(BaseModel):
+    label: str
+    start: str
+    end: str
+    values: list[WidgetBucketValueModel]
+    incomplete: bool
+
+
+class WidgetModel(BaseModel):
+    title: str
+    type: str
+    currency: str
+    error: str | None
+    rows: list[WidgetRowModel]
+    series: list[WidgetSeriesModel]
+    buckets: list[WidgetBucketModel]
+    total: str | None
+    incomplete: bool
+    warnings: list[WarningModel]
+
+
+class DashboardModel(BaseModel):
+    snapshot_id: str
+    currency: str
+    as_of: str
+    period: str
+    granularity: str
+    overview: OverviewModel
+    widgets: list[WidgetModel]

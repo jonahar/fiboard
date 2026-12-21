@@ -72,6 +72,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Dashboard */
+        get: operations["get_dashboard_api_v1_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/balance-sheet": {
         parameters: {
             query?: never;
@@ -207,6 +224,22 @@ export interface components {
             /** Label */
             label?: string | null;
         };
+        /** DashboardModel */
+        DashboardModel: {
+            /** Snapshot Id */
+            snapshot_id: string;
+            /** Currency */
+            currency: string;
+            /** As Of */
+            as_of: string;
+            /** Period */
+            period: string;
+            /** Granularity */
+            granularity: string;
+            overview: components["schemas"]["OverviewModel"];
+            /** Widgets */
+            widgets: components["schemas"]["WidgetModel"][];
+        };
         /** DiagnosticModel */
         DiagnosticModel: {
             /** Severity */
@@ -285,6 +318,21 @@ export interface components {
             /** Warnings */
             warnings: components["schemas"]["WarningModel"][];
         };
+        /** IncomeExpensesBucketModel */
+        IncomeExpensesBucketModel: {
+            /** Label */
+            label: string;
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+            /** Income */
+            income: string;
+            /** Expenses */
+            expenses: string;
+            /** Incomplete */
+            incomplete: boolean;
+        };
         /** IncomeStatementModel */
         IncomeStatementModel: {
             /** Snapshot Id */
@@ -318,6 +366,28 @@ export interface components {
             offset: number;
             /** Transactions */
             transactions: components["schemas"]["TransactionModel"][];
+        };
+        /** NetWorthPointModel */
+        NetWorthPointModel: {
+            /** Date */
+            date: string;
+            /** Label */
+            label: string;
+            /** Market */
+            market: string;
+            /** Book */
+            book: string;
+            /** Incomplete */
+            incomplete: boolean;
+        };
+        /** OverviewModel */
+        OverviewModel: {
+            /** Net Worth */
+            net_worth: components["schemas"]["NetWorthPointModel"][];
+            /** Income Expenses */
+            income_expenses: components["schemas"]["IncomeExpensesBucketModel"][];
+            /** Warnings */
+            warnings: components["schemas"]["WarningModel"][];
         };
         /** PostingModel */
         PostingModel: {
@@ -467,6 +537,76 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** WidgetBucketModel */
+        WidgetBucketModel: {
+            /** Label */
+            label: string;
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+            /** Values */
+            values: components["schemas"]["WidgetBucketValueModel"][];
+            /** Incomplete */
+            incomplete: boolean;
+        };
+        /** WidgetBucketValueModel */
+        WidgetBucketValueModel: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /** WidgetModel */
+        WidgetModel: {
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+            /** Currency */
+            currency: string;
+            /** Error */
+            error: string | null;
+            /** Rows */
+            rows: components["schemas"]["WidgetRowModel"][];
+            /** Series */
+            series: components["schemas"]["WidgetSeriesModel"][];
+            /** Buckets */
+            buckets: components["schemas"]["WidgetBucketModel"][];
+            /** Total */
+            total: string | null;
+            /** Incomplete */
+            incomplete: boolean;
+            /** Warnings */
+            warnings: components["schemas"]["WarningModel"][];
+        };
+        /** WidgetPointModel */
+        WidgetPointModel: {
+            /** Date */
+            date: string;
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+            /** Incomplete */
+            incomplete: boolean;
+        };
+        /** WidgetRowModel */
+        WidgetRowModel: {
+            /** Label */
+            label: string;
+            /** Amount */
+            amount: string;
+            /** Percent */
+            percent: string | null;
+        };
+        /** WidgetSeriesModel */
+        WidgetSeriesModel: {
+            /** Label */
+            label: string;
+            /** Points */
+            points: components["schemas"]["WidgetPointModel"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -552,6 +692,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountsModel"];
+                };
+            };
+        };
+    };
+    get_dashboard_api_v1_dashboard_get: {
+        parameters: {
+            query?: {
+                period?: "6m" | "12m" | "2y" | "5y" | "all";
+                granularity?: ("monthly" | "quarterly" | "yearly") | null;
+                currency?: string | null;
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

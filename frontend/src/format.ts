@@ -18,6 +18,21 @@ export function formatMoney(amount: string | null | undefined, currency: string 
   }
 }
 
+/** Compact money for chart axes, e.g. $1.2M, ₪340K. */
+export function formatCompactMoney(amount: number, currency: string | null): string {
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: currency ?? "USD",
+      currencyDisplay: "narrowSymbol",
+      notation: "compact",
+      maximumFractionDigits: 1,
+    }).format(amount);
+  } catch {
+    return `${amount.toLocaleString(undefined, { notation: "compact" })} ${currency ?? ""}`.trim();
+  }
+}
+
 export function formatUnits(amount: string, commodity: string): string {
   const value = Number(amount);
   const text = Number.isFinite(value)

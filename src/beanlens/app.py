@@ -14,9 +14,11 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import __version__
 from .core import balance_sheet, holdings, income_statement, journal
+from .dashboard import dashboard
 from .models import (
     AccountsModel,
     BalanceSheetModel,
+    DashboardModel,
     DiagnosticsModel,
     HoldingsModel,
     IncomeStatementModel,
@@ -27,6 +29,8 @@ from .models import (
 from .service import LedgerService
 
 Conversion = Literal["market", "cost", "units"]
+Period = Literal["6m", "12m", "2y", "5y", "all"]
+Granularity = Literal["monthly", "quarterly", "yearly"]
 
 
 class AuthSeamMiddleware(BaseHTTPMiddleware):
@@ -78,6 +82,22 @@ def create_app(service: LedgerService) -> FastAPI:
             "snapshot_id": service.snapshot.snapshot_id,
             "accounts": service.accounts(),
         }
+
+    @app.get("/api/v1/dashboard", response_model=DashboardModel)
+    def get_dashboard(
+        period: Period = "12m",
+        granularity: Granularity | None = None,
+        currency: str | None = None,
+        as_of: date | None = None,
+    ) -> dict:
+        return dashboard(
+            service.snapshot,
+            service.config.widgets,
+            period=period,
+            granularity=granularity,
+            currency=currency or service.snapshot.default_currency,
+            as_of=as_of or date.today(),
+        )
 
     @app.get("/api/v1/reports/balance-sheet", response_model=BalanceSheetModel)
     def get_balance_sheet(

@@ -4,16 +4,19 @@ A modern, local-first web UI for [Beancount](https://beancount.github.io/docs/)
 ledgers.
 
 Beanlens runs against a ledger file on your own machine — no accounts, no
-cloud, no telemetry — and gives you a few things done well: a **balance
-sheet**, an **income statement**, **holdings** (cost basis, market value,
-unrealized gain per position), and a fast **journal explorer** with
+cloud, no telemetry — and gives you a few things done well: a
+**dashboard** (net worth market vs. book, income vs. expenses, plus your
+own declarative charts), a **balance sheet**, an **income statement**,
+**holdings** (cost basis, market value, unrealized gain per position),
+and a fast **journal explorer** with
 drill-down by account and tag. It is read-only: your ledger file stays the
 source of truth, and Beanlens never modifies it.
 
 ![Beanlens balance sheet](docs/assets/screenshot.png)
 
-> **Status: early development.** The read-only MVP (balance sheet, income
-> statement, holdings, journal explorer) works against fixture and real
+> **Status: early development.** The read-only MVP (dashboard, balance
+> sheet, income statement, holdings, journal explorer) works against
+> fixture and real
 > ledgers.
 > There is no PyPI release, Docker image, or password login yet — those are
 > planned. Today you run Beanlens from source (see below).
@@ -91,11 +94,11 @@ loading without it — check the path first.
 ## Configuration
 
 Beanlens reads an optional sidecar file, `beanlens.toml`, next to your main
-ledger file. If it doesn't exist, defaults apply. Exactly three keys are
-supported today, all optional:
+ledger file. If it doesn't exist, defaults apply. Three settings are
+supported, all optional:
 
 ```toml
-default_page = "balance-sheet"   # balance-sheet | income-statement | journal
+default_page = "balance-sheet"   # dashboard | balance-sheet | income-statement | holdings | journal
 show_zero_balance_accounts = false
 show_closed_accounts = false
 ```
@@ -103,6 +106,54 @@ show_closed_accounts = false
 Invalid config is reported as a diagnostic in the UI rather than silently
 ignored. `--config <path>` overrides discovery. Secrets never go in this
 file.
+
+## Dashboard
+
+The Dashboard page has a built-in **Overview** — net worth over time
+(market vs. book value; the gap is unrealized gain) and income vs.
+expenses per period, with period (6M–All), granularity
+(monthly/quarterly/yearly), currency, and as-of controls — and a
+**Custom** section you declare yourself in `beanlens.toml`. Custom
+widgets are declarative: no code, just a selection, a grouping, and a
+chart form. Grouping can follow your account structure or metadata you
+annotate in the ledger (`open`/`commodity` directives), with a fallback
+chain when a value may live in either place:
+
+```toml
+[[dashboard.widgets]]
+type = "allocation"          # allocation | table | top | series | bars
+title = "By category"
+accounts = ["Assets"]        # patterns: exact, subtree, or glob per component
+group_by = ["account-metadata:category", "commodity-metadata:category"]
+default_label = "Uncategorized"
+
+[[dashboard.widgets]]
+type = "allocation"
+title = "By location"
+accounts = ["Assets"]
+group_by = "account-metadata:location"
+default_label = "Unspecified"
+
+[[dashboard.widgets]]
+type = "table"
+title = "Cash by account"
+accounts = ["Assets"]
+group_by = "account"
+filter_by = ["account-metadata:category", "commodity-metadata:category"]
+filter_group = "Cash"
+```
+
+`group_by` sources: `account`, `account:<n>` / `account:<n>-<m>`
+(components), `commodity`, `tag`, `account-metadata:<key>`,
+`commodity-metadata:<key>` — a list is a fallback chain, first
+non-empty wins. Widgets also accept explicit `groups`
+(`[{label, accounts}]`, unmatched → "Other"), `labels` (rename raw
+values), `value = "absolute"`, `conversion = "cost"`, a `currency`
+override, `limit` (for `top`), and `range`/`granularity`/`measure`
+(for `series`/`bars`). A widget with invalid config renders as an
+error card and a diagnostic; it never breaks the rest of the page.
+See [docs/extensions.md](docs/extensions.md) for the full vocabulary
+and its limits.
 
 ## Architecture
 
@@ -153,16 +204,16 @@ frontend typecheck/tests/build, and the OpenAPI client drift check.
 
 ## Roadmap
 
-- **Now:** read-only MVP — balance sheet, income statement, holdings
-  basics, journal explorer, conversion controls, diagnostics, file-watch
-  refresh.
+- **Now:** read-only MVP — dashboard with declarative custom widgets,
+  balance sheet, income statement, holdings basics, journal explorer,
+  conversion controls, diagnostics, file-watch refresh.
 - **Next:** commodities/prices views, documents, error workflows;
   optional single-password login and a Docker image for server
   deployment; PyPI release.
-- **Later:** saved views, BQL query console, declarative + Python +
-  custom-frontend extensions with a versioned SDK (seams and draft
-  design in [docs/extensions.md](docs/extensions.md)), and — as its own
-  design project — editing/import.
+- **Later:** saved views, BQL query console, Python + custom-frontend
+  extensions with a versioned SDK (declarative dashboards are Tier 1;
+  see [docs/extensions.md](docs/extensions.md)), and — as its own design
+  project — editing/import.
 
 ## Contributing
 

@@ -1,0 +1,396 @@
+/** Small custom SVG charts in the Calm style — no charting library.
+ * Values arrive as numbers parsed from decimal strings, for display only. */
+
+import { useState } from "react";
+import { formatCompactMoney, formatMoney } from "./format";
+
+export const CHART_COLORS = [
+  "#4f7d6b", // accent sage
+  "#c08552", // sand/terracotta
+  "#6b8cae", // slate blue
+  "#a3b18a", // light sage
+  "#9d7ba8", // plum
+  "#d4a373", // ochre
+  "#5e8b7e", // teal
+  "#b0524a", // muted red
+  "#8a8178", // warm gray
+  "#7f9c96", // pale teal
+];
+
+export interface ChartPoint {
+  label: string;
+  value: number;
+  incomplete?: boolean;
+}
+
+export interface ChartSeries {
+  label: string;
+  points: ChartPoint[];
+}
+
+const W = 720;
+const H = 260;
+const PAD = { top: 12, right: 16, bottom: 28, left: 64 };
+
+function scale(values: number[], includeZero: boolean): { min: number; max: number } {
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  if (includeZero) {
+    min = Math.min(min, 0);
+    max = Math.max(max, 0);
+  }
+  if (min === max) {
+    min -= 1;
+    max += 1;
+  }
+  const pad = (max - min) * 0.08;
+  return { min: min - pad, max: max + pad };
+}
+
+function yTicks(min: number, max: number): number[] {
+  return Array.from({ length: 5 }, (_, i) => min + ((max - min) * i) / 4);
+}
+
+function Axis({
+  min,
+  max,
+  currency,
+  labels,
+  xFor,
+}: {
+  min: number;
+  max: number;
+  currency: string;
+  labels: string[];
+  xFor: (index: number) => number;
+}) {
+  const yFor = (value: number) =>
+    PAD.top + ((max - value) / (max - min)) * (H - PAD.top - PAD.bottom);
+  const every = Math.max(1, Math.ceil(labels.length / 8));
+  return (
+    <g>
+      {yTicks(min, max).map((tick, i) => (
+        <g key={i}>
+          <line
+            x1={PAD.left}
+            x2={W - PAD.right}
+            y1={yFor(tick)}
+            y2={yFor(tick)}
+            stroke="#ece5da"
+            strokeWidth="1"
+          />
+          <text
+            x={PAD.left - 8}
+            y={yFor(tick) + 4}
+            textAnchor="end"
+            fontSize="11"
+            fill="#8a8178"
+          >
+            {formatCompactMoney(tick, currency)}
+          </text>
+        </g>
+      ))}
+      {labels.map((label, i) =>
+        i % every === 0 || i === labels.length - 1 ? (
+          <text
+            key={i}
+            x={xFor(i)}
+            y={H - 8}
+            textAnchor="middle"
+            fontSize="11"
+            fill="#8a8178"
+          >
+            {label}
+          </text>
+        ) : null,
+      )}
+    </g>
+  );
+}
+
+function Legend({ labels }: { labels: string[] }) {
+  if (labels.length < 2) return null;
+  return (
+    <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+      {labels.map((label, i) => (
+        <span key={label} className="flex items-center gap-1.5">
+          <span
+            className="inline-block h-2.5 w-2.5 rounded-full"
+            style={{ background: CHART_COLORS[i % CHART_COLORS.length] }}
+          />
+          {label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function LineChart({
+  series,
+  currency,
+}: {
+  series: ChartSeries[];
+  currency: string;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const labels = series[0]?.points.map((p) => p.label) ?? [];
+  const values = series.flatMap((s) => s.points.map((p) => p.value));
+  if (labels.length === 0 || values.length === 0) {
+    return <p className="py-8 text-center text-sm text-muted">No data in this period.</p>;
+  }
+  const { min, max } = scale(values, false);
+  const innerW = W - PAD.left - PAD.right;
+  const xFor = (index: number) =>
+    PAD.left + (labels.length === 1 ? innerW / 2 : (index / (labels.length - 1)) * innerW);
+  const yFor = (value: number) =>
+    PAD.top + ((max - value) / (max - min)) * (H - PAD.top - PAD.bottom);
+  const incomplete = series.some((s) => s.points.some((p) => p.incomplete));
+
+  return (
+    <div>
+      <Legend labels={series.map((s) => s.label)} />
+      <div className="relative">
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          className="w-full"
+          role="img"
+          aria-label={series.map((s) => s.label).join(", ")}
+          onMouseLeave={() => setHover(null)}
+          onMouseMove={(e) => {
+            const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+            const x = ((e.clientX - rect.left) / rect.width) * W;
+            const index = Math.round(((x - PAD.left) / innerW) * (labels.length - 1));
+            setHover(Math.max(0, Math.min(labels.length - 1, index)));
+          }}
+        >
+          <Axis min={min} max={max} currency={currency} labels={labels} xFor={xFor} />
+          {series.map((s, si) => (
+            <g key={s.label}>
+              <polyline
+                fill="none"
+                stroke={CHART_COLORS[si % CHART_COLORS.length]}
+                strokeWidth="2.5"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                points={s.points.map((p, i) => `${xFor(i)},${yFor(p.value)}`).join(" ")}
+              />
+              {s.points.map((p, i) =>
+                p.incomplete ? (
+                  <circle
+                    key={i}
+                    cx={xFor(i)}
+                    cy={yFor(p.value)}
+                    r="4"
+                    fill="#fdf3e0"
+                    stroke="#8a5a12"
+                    strokeWidth="1.5"
+                  >
+                    <title>{`${p.label}: incomplete — some amounts had no price and are excluded`}</title>
+                  </circle>
+                ) : null,
+              )}
+              {hover !== null && s.points[hover] && (
+                <circle
+                  cx={xFor(hover)}
+                  cy={yFor(s.points[hover].value)}
+                  r="4.5"
+                  fill={CHART_COLORS[si % CHART_COLORS.length]}
+                  stroke="#ffffff"
+                  strokeWidth="1.5"
+                />
+              )}
+            </g>
+          ))}
+          {hover !== null && (
+            <line
+              x1={xFor(hover)}
+              x2={xFor(hover)}
+              y1={PAD.top}
+              y2={H - PAD.bottom}
+              stroke="#d8cfc0"
+              strokeDasharray="3 3"
+            />
+          )}
+        </svg>
+        {hover !== null && (
+          <div
+            className="pointer-events-none absolute top-0 rounded-lg bg-card px-3 py-2 text-xs shadow-lg ring-1 ring-line"
+            style={{
+              left: `${(xFor(hover) / W) * 100}%`,
+              transform: `translateX(${hover > labels.length / 2 ? "-110%" : "10%"})`,
+            }}
+          >
+            <div className="mb-1 font-medium">{labels[hover]}</div>
+            {series.map((s, si) => (
+              <div key={s.label} className="tabular flex items-center gap-1.5">
+                <span
+                  className="inline-block h-2 w-2 rounded-full"
+                  style={{ background: CHART_COLORS[si % CHART_COLORS.length] }}
+                />
+                {s.label}: {formatMoney(String(s.points[hover]?.value ?? 0), currency)}
+                {s.points[hover]?.incomplete ? " (incomplete)" : ""}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      {incomplete && (
+        <p className="mt-1 text-xs text-warn-ink">
+          ○ marks points where some amounts had no price and are excluded.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export interface BarBucket {
+  label: string;
+  values: { label: string; value: number }[];
+  incomplete?: boolean;
+}
+
+export function GroupedBars({
+  buckets,
+  currency,
+}: {
+  buckets: BarBucket[];
+  currency: string;
+}) {
+  const labels = [...new Set(buckets.flatMap((b) => b.values.map((v) => v.label)))];
+  const values = buckets.flatMap((b) => b.values.map((v) => v.value));
+  if (buckets.length === 0 || values.length === 0) {
+    return <p className="py-8 text-center text-sm text-muted">No data in this period.</p>;
+  }
+  const { min, max } = scale(values, true);
+  const innerW = W - PAD.left - PAD.right;
+  const slot = innerW / buckets.length;
+  const barW = Math.min(28, (slot * 0.72) / Math.max(1, labels.length));
+  const yFor = (value: number) =>
+    PAD.top + ((max - value) / (max - min)) * (H - PAD.top - PAD.bottom);
+  const zeroY = yFor(0);
+  const incomplete = buckets.some((b) => b.incomplete);
+  return (
+    <div>
+      <Legend labels={labels} />
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={labels.join(", ")}>
+        <Axis
+          min={min}
+          max={max}
+          currency={currency}
+          labels={buckets.map((b) => b.label)}
+          xFor={(i) => PAD.left + slot * i + slot / 2}
+        />
+        {buckets.map((bucket, bi) =>
+          bucket.values.map((entry, vi) => {
+            const x =
+              PAD.left +
+              slot * bi +
+              slot / 2 -
+              (barW * bucket.values.length) / 2 +
+              vi * barW;
+            const y = yFor(Math.max(entry.value, 0));
+            const height = Math.abs(zeroY - yFor(entry.value));
+            return (
+              <rect
+                key={`${bi}-${entry.label}`}
+                x={x + 0.5}
+                y={entry.value >= 0 ? y : zeroY}
+                width={Math.max(1, barW - 1)}
+                height={Math.max(height, entry.value === 0 ? 0 : 1)}
+                rx="2"
+                fill={CHART_COLORS[labels.indexOf(entry.label) % CHART_COLORS.length]}
+              >
+                <title>
+                  {`${bucket.label} · ${entry.label}: ${formatMoney(String(entry.value), currency)}${bucket.incomplete ? " (incomplete)" : ""}`}
+                </title>
+              </rect>
+            );
+          }),
+        )}
+      </svg>
+      {incomplete && (
+        <p className="mt-1 text-xs text-warn-ink">
+          Some buckets are incomplete — amounts without a price are excluded.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function Donut({
+  rows,
+  currency,
+  total,
+}: {
+  rows: { label: string; amount: string; percent: string | null }[];
+  currency: string;
+  total: string | null;
+}) {
+  const positive = rows.map((r) => Math.max(0, Number(r.amount)));
+  const sum = positive.reduce((a, b) => a + b, 0);
+  const radius = 70;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+  const segments = rows.map((row, i) => {
+    const fraction = sum > 0 ? positive[i] / sum : 0;
+    const segment = { row, fraction, start: offset, color: CHART_COLORS[i % CHART_COLORS.length] };
+    offset += fraction;
+    return segment;
+  });
+  const hasNegative = rows.some((r) => Number(r.amount) < 0);
+  return (
+    <div className="flex flex-wrap items-center gap-5">
+      <svg viewBox="0 0 180 180" className="h-44 w-44 shrink-0" role="img" aria-label="Allocation">
+        {segments.map(({ row, fraction, start, color }) =>
+          fraction > 0 ? (
+            <circle
+              key={row.label}
+              cx="90"
+              cy="90"
+              r={radius}
+              fill="none"
+              stroke={color}
+              strokeWidth="26"
+              strokeDasharray={`${Math.max(0, fraction * circumference - 2)} ${circumference}`}
+              strokeDashoffset={-start * circumference}
+              transform="rotate(-90 90 90)"
+            >
+              <title>
+                {`${row.label}: ${formatMoney(row.amount, currency)}${row.percent !== null ? ` (${Number(row.percent).toFixed(1)}%)` : ""}`}
+              </title>
+            </circle>
+          ) : null,
+        )}
+        <text x="90" y="86" textAnchor="middle" fontSize="11" fill="#8a8178">
+          Total
+        </text>
+        <text x="90" y="106" textAnchor="middle" fontSize="15" fontWeight="600" fill="#2e2a26">
+          {formatCompactMoney(Number(total ?? 0), currency)}
+        </text>
+      </svg>
+      <ul className="min-w-48 flex-1 space-y-1.5 text-sm">
+        {segments.map(({ row, color }) => (
+          <li key={row.label} className="flex items-baseline gap-2">
+            <span
+              className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{ background: color }}
+            />
+            <span className="min-w-0 flex-1 truncate" title={row.label}>
+              {row.label}
+            </span>
+            <span className="tabular">{formatMoney(row.amount, currency)}</span>
+            <span className="tabular w-14 text-right text-muted">
+              {row.percent !== null ? `${Number(row.percent).toFixed(1)}%` : "—"}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {hasNegative && (
+        <p className="w-full text-xs text-warn-ink">
+          Negative groups are listed but not drawn as slices; consider
+          value = "absolute" for this widget.
+        </p>
+      )}
+    </div>
+  );
+}

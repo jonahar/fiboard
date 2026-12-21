@@ -10,6 +10,8 @@ export type Transaction = components["schemas"]["TransactionModel"];
 export type TreeNode = components["schemas"]["TreeNodeModel"];
 export type Diagnostics = components["schemas"]["DiagnosticsModel"];
 export type Accounts = components["schemas"]["AccountsModel"];
+export type Dashboard = components["schemas"]["DashboardModel"];
+export type DashboardWidget = components["schemas"]["WidgetModel"];
 
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url);
@@ -34,6 +36,12 @@ export const api = {
     return (await response.json()) as Status;
   },
   diagnostics: () => getJson<Diagnostics>("/api/v1/diagnostics"),
+  dashboard: (p: {
+    period?: string;
+    granularity?: string;
+    currency?: string;
+    as_of?: string;
+  }) => getJson<Dashboard>(`/api/v1/dashboard${qs(p)}`),
   accounts: () => getJson<Accounts>("/api/v1/accounts"),
   balanceSheet: (p: { as_of?: string; conversion: string; currency?: string }) =>
     getJson<BalanceSheet>(`/api/v1/reports/balance-sheet${qs(p)}`),
