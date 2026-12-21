@@ -184,9 +184,7 @@ export function LineChart({
                     fill="#fdf3e0"
                     stroke="#8a5a12"
                     strokeWidth="1.5"
-                  >
-                    <title>{`${p.label}: incomplete — some amounts had no price and are excluded`}</title>
-                  </circle>
+                  />
                 ) : null,
               )}
               {hover !== null && s.points[hover] && (
@@ -327,11 +325,7 @@ export function GroupedBars({
                   rx="2"
                   fill={CHART_COLORS[labels.indexOf(entry.label) % CHART_COLORS.length]}
                   opacity={hover === null || hover === bi ? 1 : 0.45}
-                >
-                  <title>
-                    {`${bucket.label} · ${entry.label}: ${formatMoney(String(entry.value), currency)}${bucket.incomplete ? " (incomplete)" : ""}`}
-                  </title>
-                </rect>
+                />
               );
             }),
           )}
