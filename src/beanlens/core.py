@@ -90,8 +90,10 @@ class PriceBook:
                 best = (price_date, value)
             else:
                 break
-        if best is None or best[1] == 0:
+        if best is None:
             return None
+        # A zero price is a real price (e.g. an expired option written
+        # down to 0), not a missing one.
         return best[1], best[0]
 
     def rate(
@@ -121,7 +123,8 @@ class PriceBook:
                     leg_rate, leg_date = direct
                 else:
                     inverse = self._direct(nxt, current, on)
-                    if inverse is None:
+                    if inverse is None or inverse[0] == 0:
+                        # No inverse of a zero price.
                         continue
                     leg_rate, leg_date = Decimal(1) / inverse[0], inverse[1]
                 new_acc = acc * leg_rate

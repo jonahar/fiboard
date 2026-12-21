@@ -281,3 +281,25 @@ def test_holdings_empty(minimal):
     report = holdings(minimal, as_of=date(2024, 12, 31), currency="USD")
     assert report["rows"] == []
     assert Decimal(report["totals"]["market_value"]) == Decimal(0)
+
+
+def test_zero_price_is_a_price_not_missing(tmp_path):
+    # An expired option written down to 0 must value at 0, not warn as
+    # missing and show as a residual.
+    ledger = tmp_path / "zero.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Brokerage\n"
+        "2024-01-01 open Equity:Opening-Balances\n"
+        '2024-01-02 * "Buy option"\n'
+        "  Assets:Brokerage  10 OPT {5.00 USD}\n"
+        "  Equity:Opening-Balances\n"
+        "2024-05-24 price OPT 0 USD\n"
+    )
+    report = balance_sheet(
+        load_snapshot(ledger), as_of=date(2024, 12, 31), mode="market",
+        currency="USD", show_zero=True, show_closed=False,
+    )
+    assert report["warnings"] == []
+    assert report["totals"]["incomplete"] is False
+    assert Decimal(report["totals"]["assets"]) == 0
