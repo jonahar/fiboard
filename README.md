@@ -18,9 +18,9 @@ source of truth, and Beanlens never modifies it.
 > **Status: early development.** The read-only MVP (dashboard, balance
 > sheet, income statement, holdings, commodities/prices, journal
 > explorer) works against
-> fixture and real ledgers. There is no PyPI release, Docker image, or
-> password login yet — those are planned. Today you run Beanlens from
-> source (see below).
+> fixture and real ledgers. A Docker image is published to GHCR (see
+> below); there is no PyPI release or password login yet — those are
+> planned.
 
 ## What Beanlens is / isn't
 
@@ -111,6 +111,53 @@ beanlens [--host HOST] [--port PORT] [--config PATH]
 - `--config` — path to `beanlens.toml` (default: next to the ledger).
 - `--prefix` — serve under a URL sub-path behind a reverse proxy.
 - `--python-path` — extra directory for plugin imports (repeatable).
+
+## Docker
+
+An image is published to the GitHub Container Registry:
+`ghcr.io/jonahar/beanlens` (`latest` for releases, `edge` for the
+current `main`). Mount your ledger directory read-only and publish the
+port on localhost:
+
+```bash
+docker run -d --name beanlens \
+  -p 127.0.0.1:8765:8765 \
+  -v "$PWD/ledger:/ledger:ro" \
+  ghcr.io/jonahar/beanlens:latest /ledger/ledger.beancount
+```
+
+Then open <http://127.0.0.1:8765>. The ledger path is the container
+argument; any Beanlens CLI flags can precede it, e.g.
+`--prefix /beanlens /ledger/main.beancount` to serve under a sub-path
+behind a reverse proxy. `beanlens.toml` is read from next to the
+ledger file inside the mount, as usual. A ready-made
+[`docker-compose.yml`](docker-compose.yml) is in the repo root.
+
+**Security:** Beanlens has no login yet. Inside the container it binds
+all interfaces so the published port works; what protects it is how
+you publish that port. Keep the `127.0.0.1:` host binding (or don't
+publish the port at all and let a reverse proxy on the same Docker
+network reach it), and put an authenticating proxy in front for
+access from elsewhere — see "Behind a reverse proxy" below. Never
+publish the port on a public interface as-is: anyone who can reach it
+can read your ledger.
+
+### Ledgers whose plugins need extra Python packages
+
+The stock image contains only Beanlens's own dependencies. If your
+ledger plugins import other packages, build a small derived image:
+
+```dockerfile
+FROM ghcr.io/jonahar/beanlens:latest
+USER root
+RUN pip install --no-cache-dir some-plugin-dependency
+USER beanlens
+```
+
+and point Beanlens at your plugin code with `--python-path` (the
+ledger directory is already on the path automatically), e.g. as the
+container argument:
+`--python-path /ledger /ledger/ledger.beancount`.
 
 ## Configuration
 
@@ -277,10 +324,10 @@ rebuild it. Backend-only changes need only a restart.
 
 - **Now:** read-only MVP — dashboard with declarative custom widgets,
   balance sheet, income statement, holdings basics, commodities/prices,
-  journal explorer, conversion controls, diagnostics, file-watch refresh.
+  journal explorer, conversion controls, diagnostics, file-watch refresh,
+  Docker image on GHCR.
 - **Next:** documents, error workflows;
-  optional single-password login and a Docker image for server
-  deployment; PyPI release.
+  optional single-password login; PyPI release.
 - **Later:** saved views, BQL query console, Python + custom-frontend
   extensions with a versioned SDK (declarative dashboards are Tier 1;
   see [docs/extensions.md](docs/extensions.md)), and — as its own design

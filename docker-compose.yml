@@ -1,0 +1,21 @@
+# Example: run Beanlens in Docker against a ledger in ./ledger/
+# (with beanlens.toml next to the ledger file, if you use one).
+#
+#   docker compose up -d
+#   open http://127.0.0.1:8765
+#
+# Beanlens has no login yet: the port is published on the host's
+# localhost only. For access from elsewhere, put an authenticating
+# reverse proxy in front (see "Behind a reverse proxy" in the README)
+# instead of widening the port binding.
+services:
+  beanlens:
+    image: ghcr.io/jonahar/beanlens:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - ./ledger:/ledger:ro
+    command: ["/ledger/ledger.beancount"]
+    # To serve under a sub-path behind a reverse proxy, use instead:
+    # command: ["--prefix", "/beanlens", "/ledger/ledger.beancount"]
