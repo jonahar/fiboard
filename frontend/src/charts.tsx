@@ -410,13 +410,13 @@ export function Donut({
   return (
     <div
       data-donut
-      className="relative flex flex-wrap items-center gap-5"
+      className="relative flex flex-1 flex-col items-center gap-4"
       onMouseLeave={() => {
         setHover(null);
         setPos(null);
       }}
     >
-      <svg viewBox="0 0 180 180" className="h-44 w-44 shrink-0" role="img" aria-label="Allocation">
+      <svg viewBox="0 0 180 180" className="h-60 w-60 shrink-0" role="img" aria-label="Allocation">
         {segments.map(({ row, fraction, start, color }, i) =>
           fraction > 0 ? (
             <circle
@@ -455,7 +455,7 @@ export function Donut({
             : formatCompactMoney(Number(total ?? 0), currency)}
         </text>
       </svg>
-      <ul className="min-w-48 flex-1 space-y-1.5 text-sm">
+      <ul className="grid w-full gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
         {segments.map(({ row, color }, i) => (
           <li
             key={row.label}

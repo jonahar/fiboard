@@ -1317,7 +1317,7 @@ default_label = "Unspecified"`;
 function WidgetCard({ widget }: { widget: DashboardWidget }) {
   const warnings = widget.warnings.filter((w) => w.severity === "warning");
   return (
-    <Card>
+    <Card className="flex h-full flex-col">
       <h3 className="mb-3 font-semibold">{widget.title}</h3>
       {widget.error ? (
         <p className="text-sm text-error-ink">{widget.error}</p>
@@ -1536,7 +1536,7 @@ function DashboardPage() {
               </pre>
             </Card>
           ) : (
-            <div className="grid items-start gap-3 lg:grid-cols-2">
+            <div className="grid gap-3 lg:grid-cols-2">
               {data.widgets.map((widget, i) => (
                 <WidgetCard key={`${widget.title}-${i}`} widget={widget} />
               ))}
