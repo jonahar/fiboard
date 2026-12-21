@@ -108,21 +108,53 @@ function Axis({
   );
 }
 
-function Legend({ labels }: { labels: string[] }) {
+function Legend({
+  labels,
+  hidden,
+  onToggle,
+}: {
+  labels: string[];
+  hidden: Set<string>;
+  onToggle: (label: string) => void;
+}) {
   if (labels.length < 2) return null;
   return (
     <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-      {labels.map((label, i) => (
-        <span key={label} className="flex items-center gap-1.5">
-          <span
-            className="inline-block h-2.5 w-2.5 rounded-full"
-            style={{ background: CHART_COLORS[i % CHART_COLORS.length] }}
-          />
-          {label}
-        </span>
-      ))}
+      {labels.map((label, i) => {
+        const isHidden = hidden.has(label);
+        return (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={!isHidden}
+            title={isHidden ? `Show ${label}` : `Hide ${label}`}
+            onClick={() => onToggle(label)}
+            className={`flex cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 transition hover:bg-canvas hover:text-ink ${
+              isHidden ? "opacity-40 line-through" : ""
+            }`}
+          >
+            <span
+              className="inline-block h-2.5 w-2.5 rounded-full"
+              style={{ background: CHART_COLORS[i % CHART_COLORS.length] }}
+            />
+            {label}
+          </button>
+        );
+      })}
     </div>
   );
+}
+
+function useHiddenSeries(labels: string[]) {
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const toggle = (label: string) =>
+    setHidden((prev) => {
+      const next = new Set(prev);
+      if (next.has(label)) next.delete(label);
+      else if (labels.length - next.size > 1) next.add(label);
+      return next;
+    });
+  return { hidden, toggle };
 }
 
 export function LineChart({
@@ -133,8 +165,10 @@ export function LineChart({
   currency: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
+  const { hidden, toggle } = useHiddenSeries(series.map((s) => s.label));
+  const visible = series.filter((s) => !hidden.has(s.label));
   const labels = series[0]?.points.map((p) => p.label) ?? [];
-  const values = series.flatMap((s) => s.points.map((p) => p.value));
+  const values = visible.flatMap((s) => s.points.map((p) => p.value));
   if (labels.length === 0 || values.length === 0) {
     return <p className="py-8 text-center text-sm text-muted">No data in this period.</p>;
   }
@@ -144,11 +178,11 @@ export function LineChart({
     PAD.left + (labels.length === 1 ? innerW / 2 : (index / (labels.length - 1)) * innerW);
   const yFor = (value: number) =>
     PAD.top + ((max - value) / (max - min)) * (H - PAD.top - PAD.bottom);
-  const incomplete = series.some((s) => s.points.some((p) => p.incomplete));
+  const incomplete = visible.some((s) => s.points.some((p) => p.incomplete));
 
   return (
     <div>
-      <Legend labels={series.map((s) => s.label)} />
+      <Legend labels={series.map((s) => s.label)} hidden={hidden} onToggle={toggle} />
       <div className="relative">
         <svg
           viewBox={`0 0 ${W} ${H}`}
@@ -164,7 +198,9 @@ export function LineChart({
           }}
         >
           <Axis min={min} max={max} currency={currency} labels={labels} xFor={xFor} />
-          {series.map((s, si) => (
+          {visible.map((s) => {
+            const si = series.indexOf(s);
+            return (
             <g key={s.label}>
               <polyline
                 fill="none"
@@ -198,7 +234,8 @@ export function LineChart({
                 />
               )}
             </g>
-          ))}
+            );
+          })}
           {hover !== null && (
             <line
               x1={xFor(hover)}
@@ -219,7 +256,9 @@ export function LineChart({
             }}
           >
             <div className="mb-1 font-medium">{labels[hover]}</div>
-            {series.map((s, si) => (
+            {visible.map((s) => {
+              const si = series.indexOf(s);
+              return (
               <div key={s.label} className="tabular flex items-center gap-1.5">
                 <span
                   className="inline-block h-2 w-2 rounded-full"
@@ -228,7 +267,8 @@ export function LineChart({
                 {s.label}: {formatMoney(String(s.points[hover]?.value ?? 0), currency)}
                 {s.points[hover]?.incomplete ? " (incomplete)" : ""}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -256,24 +296,32 @@ export function GroupedBars({
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const labels = [...new Set(buckets.flatMap((b) => b.values.map((v) => v.label)))];
-  const values = buckets.flatMap((b) => b.values.map((v) => v.value));
+  const { hidden, toggle } = useHiddenSeries(labels);
+  const visibleLabels = labels.filter((l) => !hidden.has(l));
+  const values = buckets.flatMap((b) =>
+    b.values.filter((v) => !hidden.has(v.label)).map((v) => v.value),
+  );
   if (buckets.length === 0 || values.length === 0) {
     return <p className="py-8 text-center text-sm text-muted">No data in this period.</p>;
   }
   const { min, max } = scale(values, true);
   const innerW = W - PAD.left - PAD.right;
   const slot = innerW / buckets.length;
-  const barW = Math.min(28, (slot * 0.72) / Math.max(1, labels.length));
+  const barW = Math.min(28, (slot * 0.72) / Math.max(1, visibleLabels.length));
   const yFor = (value: number) =>
     PAD.top + ((max - value) / (max - min)) * (H - PAD.top - PAD.bottom);
   const zeroY = yFor(0);
   const incomplete = buckets.some((b) => b.incomplete);
   const hovered = hover !== null ? buckets[hover] : null;
-  const income = hovered?.values.find((v) => v.label === "Income")?.value;
-  const expenses = hovered?.values.find((v) => v.label === "Expenses")?.value;
+  const income = hidden.has("Income")
+    ? undefined
+    : hovered?.values.find((v) => v.label === "Income")?.value;
+  const expenses = hidden.has("Expenses")
+    ? undefined
+    : hovered?.values.find((v) => v.label === "Expenses")?.value;
   return (
     <div>
-      <Legend labels={labels} />
+      <Legend labels={labels} hidden={hidden} onToggle={toggle} />
       <div className="relative">
         <svg
           viewBox={`0 0 ${W} ${H}`}
@@ -306,12 +354,14 @@ export function GroupedBars({
             />
           )}
           {buckets.map((bucket, bi) =>
-            bucket.values.map((entry, vi) => {
+            bucket.values
+              .filter((entry) => !hidden.has(entry.label))
+              .map((entry, vi) => {
               const x =
                 PAD.left +
                 slot * bi +
                 slot / 2 -
-                (barW * bucket.values.length) / 2 +
+                (barW * visibleLabels.length) / 2 +
                 vi * barW;
               const y = yFor(Math.max(entry.value, 0));
               const height = Math.abs(zeroY - yFor(entry.value));
@@ -342,7 +392,9 @@ export function GroupedBars({
               {hovered.label}
               {hovered.incomplete ? " (incomplete)" : ""}
             </div>
-            {hovered.values.map((entry) => (
+            {hovered.values
+              .filter((entry) => !hidden.has(entry.label))
+              .map((entry) => (
               <div key={entry.label} className="tabular flex items-center gap-1.5">
                 <span
                   className="inline-block h-2 w-2 rounded-full"
