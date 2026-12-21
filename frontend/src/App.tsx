@@ -505,7 +505,6 @@ function CurrencyCombobox({
                 onMouseEnter={() => setHighlight(i)}
               >
                 {c}
-                {pinned.includes(c) && <span className="ml-2 text-xs text-muted">operating</span>}
               </li>
             ))
           )}
