@@ -478,6 +478,63 @@
         }
       }
     },
+    "/api/v1/commodities": {
+      "get": {
+        "summary": "Get Commodities",
+        "operationId": "get_commodities_api_v1_commodities_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommoditiesModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commodities/{commodity}": {
+      "get": {
+        "summary": "Get Commodity",
+        "operationId": "get_commodity_api_v1_commodities__commodity__get",
+        "parameters": [
+          {
+            "name": "commodity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Commodity"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommodityDetailModel"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/journal": {
       "get": {
         "summary": "Get Journal",
@@ -762,6 +819,226 @@
           "warnings"
         ],
         "title": "BalanceSheetModel"
+      },
+      "CommoditiesModel": {
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "title": "Snapshot Id"
+          },
+          "commodities": {
+            "items": {
+              "$ref": "#/components/schemas/CommodityModel"
+            },
+            "type": "array",
+            "title": "Commodities"
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "commodities"
+        ],
+        "title": "CommoditiesModel"
+      },
+      "CommodityDetailModel": {
+        "properties": {
+          "commodity": {
+            "type": "string",
+            "title": "Commodity"
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          },
+          "held_units": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held Units"
+          },
+          "latest_prices": {
+            "items": {
+              "$ref": "#/components/schemas/LatestPriceModel"
+            },
+            "type": "array",
+            "title": "Latest Prices"
+          },
+          "price_count": {
+            "type": "integer",
+            "title": "Price Count"
+          },
+          "first_price_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Price Date"
+          },
+          "last_price_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Price Date"
+          },
+          "snapshot_id": {
+            "type": "string",
+            "title": "Snapshot Id"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/CommodityPositionModel"
+            },
+            "type": "array",
+            "title": "Positions"
+          },
+          "price_history": {
+            "items": {
+              "$ref": "#/components/schemas/PriceHistoryModel"
+            },
+            "type": "array",
+            "title": "Price History"
+          }
+        },
+        "type": "object",
+        "required": [
+          "commodity",
+          "meta",
+          "held_units",
+          "latest_prices",
+          "price_count",
+          "first_price_date",
+          "last_price_date",
+          "snapshot_id",
+          "positions",
+          "price_history"
+        ],
+        "title": "CommodityDetailModel"
+      },
+      "CommodityModel": {
+        "properties": {
+          "commodity": {
+            "type": "string",
+            "title": "Commodity"
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          },
+          "held_units": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held Units"
+          },
+          "latest_prices": {
+            "items": {
+              "$ref": "#/components/schemas/LatestPriceModel"
+            },
+            "type": "array",
+            "title": "Latest Prices"
+          },
+          "price_count": {
+            "type": "integer",
+            "title": "Price Count"
+          },
+          "first_price_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Price Date"
+          },
+          "last_price_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Price Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "commodity",
+          "meta",
+          "held_units",
+          "latest_prices",
+          "price_count",
+          "first_price_date",
+          "last_price_date"
+        ],
+        "title": "CommodityModel"
+      },
+      "CommodityPositionModel": {
+        "properties": {
+          "account": {
+            "type": "string",
+            "title": "Account"
+          },
+          "units": {
+            "type": "string",
+            "title": "Units"
+          },
+          "cost_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Currency"
+          },
+          "average_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Cost"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account",
+          "units",
+          "cost_currency",
+          "average_cost"
+        ],
+        "title": "CommodityPositionModel"
       },
       "CostModel": {
         "properties": {
@@ -1246,6 +1523,29 @@
         ],
         "title": "JournalModel"
       },
+      "LatestPriceModel": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "currency",
+          "amount",
+          "date"
+        ],
+        "title": "LatestPriceModel"
+      },
       "NetWorthPointModel": {
         "properties": {
           "date": {
@@ -1394,6 +1694,27 @@
         ],
         "title": "PostingModel"
       },
+      "PriceHistoryModel": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PricePointModel"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "currency",
+          "points"
+        ],
+        "title": "PriceHistoryModel"
+      },
       "PriceModel": {
         "properties": {
           "amount": {
@@ -1411,6 +1732,24 @@
           "currency"
         ],
         "title": "PriceModel"
+      },
+      "PricePointModel": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "amount"
+        ],
+        "title": "PricePointModel"
       },
       "SettingsModel": {
         "properties": {

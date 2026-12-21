@@ -253,3 +253,47 @@ class DashboardModel(BaseModel):
     granularity: str
     overview: OverviewModel
     widgets: list[WidgetModel]
+
+
+class LatestPriceModel(BaseModel):
+    currency: str
+    amount: str
+    date: str
+
+
+class CommodityModel(BaseModel):
+    commodity: str
+    meta: dict[str, Any]
+    held_units: str | None
+    latest_prices: list[LatestPriceModel]
+    price_count: int
+    first_price_date: str | None
+    last_price_date: str | None
+
+
+class CommoditiesModel(BaseModel):
+    snapshot_id: str
+    commodities: list[CommodityModel]
+
+
+class CommodityPositionModel(BaseModel):
+    account: str
+    units: str
+    cost_currency: str | None
+    average_cost: str | None
+
+
+class PricePointModel(BaseModel):
+    date: str
+    amount: str
+
+
+class PriceHistoryModel(BaseModel):
+    currency: str
+    points: list[PricePointModel]
+
+
+class CommodityDetailModel(CommodityModel):
+    snapshot_id: str
+    positions: list[CommodityPositionModel]
+    price_history: list[PriceHistoryModel]

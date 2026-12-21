@@ -20,6 +20,7 @@ import {
 } from "./api";
 import { basePath } from "./base";
 import { Donut, GroupedBars, LineChart } from "./charts";
+import { priceChartSeries } from "./commodity-chart";
 import { searchAccounts } from "./account-search";
 import { filterCurrencies } from "./currency";
 import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
@@ -41,6 +42,9 @@ interface DashboardSearch {
   granularity?: string;
   currency?: string;
   as_of?: string;
+}
+interface CommoditiesSearch {
+  q?: string;
 }
 interface JournalSearch {
   account?: string;
@@ -81,6 +85,18 @@ const holdingsRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): ReportSearch => s as ReportSearch,
   component: HoldingsPage,
 });
+const commoditiesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/commodities",
+  validateSearch: (s: Record<string, unknown>): CommoditiesSearch =>
+    s as CommoditiesSearch,
+  component: CommoditiesPage,
+});
+const commodityRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/commodities/$commodity",
+  component: CommodityPage,
+});
 const diagnosticsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/diagnostics",
@@ -109,6 +125,8 @@ export const router = createRouter({
     balanceRoute,
     incomeRoute,
     holdingsRoute,
+    commoditiesRoute,
+    commodityRoute,
     journalRoute,
     diagnosticsRoute,
     warningsRoute,
@@ -152,6 +170,7 @@ function Shell() {
     { to: "/balance-sheet", label: "Balance Sheet" },
     { to: "/income-statement", label: "Income Statement" },
     { to: "/holdings", label: "Holdings" },
+    { to: "/commodities", label: "Commodities" },
     { to: "/journal", label: "Journal" },
   ] as const;
 
@@ -1025,6 +1044,350 @@ function HoldingsPage() {
               " Some rows could not be valued and are excluded from the totals."}
           </p>
         </>
+      )}
+    </>
+  );
+}
+
+
+function metaSummary(meta: Record<string, unknown>): string {
+  for (const key of ["name", "title", "issuer", "category"]) {
+    const value = meta[key];
+    if (typeof value === "string" && value) return value;
+  }
+  return "";
+}
+
+function CommoditiesPage() {
+  const search = commoditiesRoute.useSearch();
+  const navigate = useNavigate({ from: commoditiesRoute.fullPath });
+  const status = useStatus();
+  const query = useQuery({
+    queryKey: ["commodities", status?.snapshot_id],
+    queryFn: api.commodities,
+    enabled: !!status,
+  });
+  const needle = (search.q ?? "").trim().toLowerCase();
+  const rows = (query.data?.commodities ?? []).filter(
+    (row) =>
+      !needle ||
+      row.commodity.toLowerCase().includes(needle) ||
+      Object.values(row.meta).some((value) =>
+        String(value).toLowerCase().includes(needle),
+      ),
+  );
+  const th = "pb-2 text-right font-medium text-muted first:text-left";
+  const td = "tabular py-2 text-right align-top";
+  return (
+    <>
+      <h1 className="mb-4 text-xl font-semibold">Commodities</h1>
+      <div className="mb-4">
+        <input
+          type="search"
+          value={search.q ?? ""}
+          placeholder="Search commodities…"
+          aria-label="Search commodities"
+          onChange={(e) =>
+            void navigate({
+              search: { q: e.target.value || undefined },
+              replace: true,
+            })
+          }
+          className="w-full max-w-sm rounded-lg bg-card px-3 py-2 text-sm ring-1 ring-line outline-none focus:ring-accent"
+        />
+      </div>
+      {query.isLoading && <p className="text-muted">Loading…</p>}
+      {query.isError && <p className="text-error-ink">Failed to load commodities.</p>}
+      {query.data && (
+        <Card>
+          {rows.length === 0 ? (
+            <p className="text-muted">
+              {needle
+                ? `No commodities match “${search.q}”.`
+                : "No commodities in this ledger."}
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-line">
+                    <th className={th}>Commodity</th>
+                    <th className={th}>Held units</th>
+                    <th className={th}>Latest price</th>
+                    <th className={th}>Prices</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr
+                      key={row.commodity}
+                      className="cursor-pointer border-b border-line/60 last:border-0 hover:bg-accent-soft/40"
+                      onClick={() =>
+                        void navigate({
+                          to: "/commodities/$commodity",
+                          params: { commodity: row.commodity },
+                        })
+                      }
+                    >
+                      <td className="py-2 pr-3 align-top">
+                        <span className="font-medium">{row.commodity}</span>
+                        {metaSummary(row.meta) && (
+                          <span className="block text-xs text-muted">
+                            {metaSummary(row.meta)}
+                          </span>
+                        )}
+                      </td>
+                      <td className={td}>
+                        {row.held_units !== null
+                          ? formatUnits(row.held_units, "").trim()
+                          : "—"}
+                      </td>
+                      <td className={td}>
+                        {row.latest_prices.length === 0
+                          ? "—"
+                          : row.latest_prices.map((price) => (
+                              <span key={price.currency} className="block">
+                                {formatMoney(price.amount, price.currency)}
+                                <span className="ml-1.5 text-xs text-muted">
+                                  {price.date}
+                                </span>
+                              </span>
+                            ))}
+                      </td>
+                      <td className={td}>{row.price_count}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
+      <p className="mt-3 text-sm text-muted">
+        Every commodity in the ledger — declared, priced, or held. Held units are
+        asset and liability positions. Click a commodity for its price history.
+      </p>
+    </>
+  );
+}
+
+const PRICE_TABLE_CAP = 200;
+
+function CommodityPage() {
+  const { commodity } = commodityRoute.useParams();
+  const navigate = useNavigate();
+  const status = useStatus();
+  const [showAllPrices, setShowAllPrices] = useState(false);
+  const query = useQuery({
+    queryKey: ["commodity", commodity, status?.snapshot_id],
+    queryFn: () => api.commodity(commodity),
+    enabled: !!status,
+    retry: false,
+  });
+  const data = query.data;
+  const th = "pb-2 text-right font-medium text-muted first:text-left";
+  const td = "tabular py-2 text-right align-top";
+  const priceRows = (data?.price_history ?? [])
+    .flatMap((series) =>
+      series.points.map((point) => ({ ...point, currency: series.currency })),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date) || a.currency.localeCompare(b.currency));
+  const visiblePrices = showAllPrices ? priceRows : priceRows.slice(0, PRICE_TABLE_CAP);
+  const defaultFirst = <T extends { currency: string }>(items: T[]): T[] =>
+    [...items].sort((a, b) =>
+      a.currency === status?.default_currency
+        ? -1
+        : b.currency === status?.default_currency
+          ? 1
+          : a.currency.localeCompare(b.currency),
+    );
+  const metaEntries = Object.entries(data?.meta ?? {});
+  return (
+    <>
+      <p className="mb-2 text-sm">
+        <Link to="/commodities" className="text-muted hover:text-accent">
+          ← Commodities
+        </Link>
+      </p>
+      <h1 className="mb-4 text-xl font-semibold">
+        {commodity}
+        {data && metaSummary(data.meta) && (
+          <span className="ml-2 text-base font-normal text-muted">
+            {metaSummary(data.meta)}
+          </span>
+        )}
+      </h1>
+      {query.isLoading && <p className="text-muted">Loading…</p>}
+      {query.isError && (
+        <p className="text-error-ink">
+          {query.error.message.startsWith("404")
+            ? `Unknown commodity “${commodity}”.`
+            : "Failed to load commodity."}
+        </p>
+      )}
+      {data && (
+        <div className="flex flex-col gap-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Card>
+              <div className="text-sm text-muted">Held units</div>
+              <div className="tabular mt-0.5 text-2xl font-semibold tracking-tight">
+                {data.held_units !== null
+                  ? formatUnits(data.held_units, commodity)
+                  : "—"}
+              </div>
+            </Card>
+            <Card>
+              <div className="text-sm text-muted">Latest price</div>
+              <div className="tabular mt-0.5 text-2xl font-semibold tracking-tight">
+                {data.latest_prices.length === 0
+                  ? "—"
+                  : defaultFirst(data.latest_prices).map((price) => (
+                      <span key={price.currency} className="block">
+                        {formatMoney(price.amount, price.currency)}
+                        <span className="ml-1.5 text-xs font-normal text-muted">
+                          {price.date}
+                        </span>
+                      </span>
+                    ))}
+              </div>
+            </Card>
+            <Card>
+              <div className="text-sm text-muted">Price directives</div>
+              <div className="tabular mt-0.5 text-2xl font-semibold tracking-tight">
+                {data.price_count}
+              </div>
+              {data.first_price_date && (
+                <div className="text-xs text-muted">
+                  {data.first_price_date} – {data.last_price_date}
+                </div>
+              )}
+            </Card>
+          </div>
+
+          {metaEntries.length > 0 && (
+            <Card>
+              <h2 className="mb-2 text-sm font-semibold">Metadata</h2>
+              <dl className="grid max-w-xl gap-x-6 gap-y-1 text-sm">
+                {metaEntries.map(([key, value]) => (
+                  <div key={key} className="flex justify-between gap-4">
+                    <dt className="text-muted">{key}</dt>
+                    <dd className="text-right">{String(value)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Card>
+          )}
+
+          <Card>
+            <h2 className="mb-2 text-sm font-semibold">Price history</h2>
+            {data.price_history.length === 0 ? (
+              <p className="text-sm text-muted">
+                No price directives for {commodity} in this ledger.
+              </p>
+            ) : (
+              <LineChart
+                series={priceChartSeries(defaultFirst(data.price_history))}
+                currency={defaultFirst(data.price_history)[0].currency}
+              />
+            )}
+          </Card>
+
+          {data.positions.length > 0 && (
+            <Card>
+              <h2 className="mb-2 text-sm font-semibold">Held positions</h2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-line">
+                      <th className={th}>Account</th>
+                      <th className={th}>Units</th>
+                      <th className={th}>Avg cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.positions.map((position) => (
+                      <tr
+                        key={`${position.account}:${position.cost_currency ?? ""}`}
+                        className="border-b border-line/60 last:border-0"
+                      >
+                        <td className="py-2 pr-3 align-top">
+                          <button
+                            className="text-left hover:text-accent"
+                            title={`Journal for ${position.account}`}
+                            onClick={() =>
+                              void navigate({
+                                to: "/journal",
+                                search: { account: position.account },
+                              })
+                            }
+                          >
+                            {position.account}
+                          </button>
+                          {position.account.startsWith("Assets") && (
+                            <Link
+                              to="/holdings"
+                              className="ml-2 text-xs text-muted hover:text-accent"
+                            >
+                              holdings
+                            </Link>
+                          )}
+                        </td>
+                        <td className={td}>{formatUnits(position.units, "").trim()}</td>
+                        <td className={td}>
+                          {position.average_cost !== null && position.cost_currency
+                            ? formatMoney(position.average_cost, position.cost_currency)
+                            : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+
+          {priceRows.length > 0 && (
+            <Card>
+              <h2 className="mb-2 text-sm font-semibold">Prices</h2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-line">
+                      <th className={th}>Date</th>
+                      <th className={th}>Price</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visiblePrices.map((row, i) => (
+                      <tr
+                        key={`${row.date}:${row.currency}:${i}`}
+                        className="border-b border-line/60 last:border-0"
+                      >
+                        <td className="py-1.5 pr-3 align-top">{row.date}</td>
+                        <td className="tabular py-1.5 text-right align-top">
+                          {formatMoney(row.amount, row.currency)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {priceRows.length > PRICE_TABLE_CAP && (
+                <p className="mt-2 text-sm text-muted">
+                  {showAllPrices
+                    ? `Showing all ${priceRows.length} prices. `
+                    : `Showing the latest ${PRICE_TABLE_CAP} of ${priceRows.length} prices. `}
+                  <button
+                    className="text-accent hover:underline"
+                    onClick={() => setShowAllPrices(!showAllPrices)}
+                  >
+                    {showAllPrices ? "Show fewer" : "Show all"}
+                  </button>
+                </p>
+              )}
+            </Card>
+          )}
+        </div>
       )}
     </>
   );

@@ -140,6 +140,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/commodities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Commodities */
+        get: operations["get_commodities_api_v1_commodities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commodities/{commodity}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Commodity */
+        get: operations["get_commodity_api_v1_commodities__commodity__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/journal": {
         parameters: {
             query?: never;
@@ -212,6 +246,68 @@ export interface components {
             };
             /** Warnings */
             warnings: components["schemas"]["WarningModel"][];
+        };
+        /** CommoditiesModel */
+        CommoditiesModel: {
+            /** Snapshot Id */
+            snapshot_id: string;
+            /** Commodities */
+            commodities: components["schemas"]["CommodityModel"][];
+        };
+        /** CommodityDetailModel */
+        CommodityDetailModel: {
+            /** Commodity */
+            commodity: string;
+            /** Meta */
+            meta: {
+                [key: string]: unknown;
+            };
+            /** Held Units */
+            held_units: string | null;
+            /** Latest Prices */
+            latest_prices: components["schemas"]["LatestPriceModel"][];
+            /** Price Count */
+            price_count: number;
+            /** First Price Date */
+            first_price_date: string | null;
+            /** Last Price Date */
+            last_price_date: string | null;
+            /** Snapshot Id */
+            snapshot_id: string;
+            /** Positions */
+            positions: components["schemas"]["CommodityPositionModel"][];
+            /** Price History */
+            price_history: components["schemas"]["PriceHistoryModel"][];
+        };
+        /** CommodityModel */
+        CommodityModel: {
+            /** Commodity */
+            commodity: string;
+            /** Meta */
+            meta: {
+                [key: string]: unknown;
+            };
+            /** Held Units */
+            held_units: string | null;
+            /** Latest Prices */
+            latest_prices: components["schemas"]["LatestPriceModel"][];
+            /** Price Count */
+            price_count: number;
+            /** First Price Date */
+            first_price_date: string | null;
+            /** Last Price Date */
+            last_price_date: string | null;
+        };
+        /** CommodityPositionModel */
+        CommodityPositionModel: {
+            /** Account */
+            account: string;
+            /** Units */
+            units: string;
+            /** Cost Currency */
+            cost_currency: string | null;
+            /** Average Cost */
+            average_cost: string | null;
         };
         /** CostModel */
         CostModel: {
@@ -367,6 +463,15 @@ export interface components {
             /** Transactions */
             transactions: components["schemas"]["TransactionModel"][];
         };
+        /** LatestPriceModel */
+        LatestPriceModel: {
+            /** Currency */
+            currency: string;
+            /** Amount */
+            amount: string;
+            /** Date */
+            date: string;
+        };
         /** NetWorthPointModel */
         NetWorthPointModel: {
             /** Date */
@@ -406,12 +511,26 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** PriceHistoryModel */
+        PriceHistoryModel: {
+            /** Currency */
+            currency: string;
+            /** Points */
+            points: components["schemas"]["PricePointModel"][];
+        };
         /** PriceModel */
         PriceModel: {
             /** Amount */
             amount: string;
             /** Currency */
             currency: string;
+        };
+        /** PricePointModel */
+        PricePointModel: {
+            /** Date */
+            date: string;
+            /** Amount */
+            amount: string;
         };
         /** SettingsModel */
         SettingsModel: {
@@ -820,6 +939,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HoldingsModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_commodities_api_v1_commodities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommoditiesModel"];
+                };
+            };
+        };
+    };
+    get_commodity_api_v1_commodities__commodity__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                commodity: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommodityDetailModel"];
                 };
             };
             /** @description Validation Error */

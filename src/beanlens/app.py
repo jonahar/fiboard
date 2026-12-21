@@ -16,11 +16,13 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 
 from . import __version__
-from .core import balance_sheet, holdings, income_statement, journal
+from .core import balance_sheet, commodities, commodity_detail, holdings, income_statement, journal
 from .dashboard import dashboard
 from .models import (
     AccountsModel,
     BalanceSheetModel,
+    CommoditiesModel,
+    CommodityDetailModel,
     DashboardModel,
     DiagnosticsModel,
     HoldingsModel,
@@ -196,6 +198,20 @@ def create_app(service: LedgerService, prefix: str = "") -> FastAPI:
             as_of=as_of or date.today(),
             currency=currency or service.snapshot.default_currency,
         )
+
+    @app.get(f"{prefix}/api/v1/commodities", response_model=CommoditiesModel)
+    def get_commodities() -> dict:
+        return commodities(service.snapshot)
+
+    @app.get(
+        f"{prefix}/api/v1/commodities/{{commodity}}",
+        response_model=CommodityDetailModel,
+    )
+    def get_commodity(commodity: str) -> dict:
+        detail = commodity_detail(service.snapshot, commodity)
+        if detail is None:
+            raise HTTPException(status_code=404, detail="Unknown commodity")
+        return detail
 
     @app.get(f"{prefix}/api/v1/journal", response_model=JournalModel)
     def get_journal(

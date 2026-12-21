@@ -1,0 +1,41 @@
+option "title" "Commodities Fixture"
+option "operating_currency" "USD"
+
+2024-01-01 commodity ACME
+  name: "Acme Corporation"
+  category: "Equities"
+
+2024-01-01 commodity OPTX
+  name: "Acme call option"
+
+2024-01-01 commodity UNUSED
+  name: "Declared but never used"
+
+2024-01-01 open Assets:Bank:Checking USD
+2024-01-01 open Assets:Broker:Main
+2024-01-01 open Assets:Broker:Second
+2024-01-01 open Liabilities:Card EUR
+2024-01-01 open Equity:Opening-Balances
+2024-01-01 open Income:Salary USD
+2024-01-01 open Expenses:Food USD
+
+2024-01-01 * "Opening balances"
+  Assets:Bank:Checking    10000.00 USD
+  Equity:Opening-Balances
+
+2024-01-15 * "Buy ACME"
+  Assets:Broker:Main       10 ACME {100.00 USD}
+  Assets:Bank:Checking
+
+2024-02-15 * "Buy more ACME elsewhere"
+  Assets:Broker:Second      5 ACME {120.00 USD}
+  Assets:Bank:Checking
+
+2024-01-31 price ACME 110.00 USD
+2024-02-29 price ACME 120.00 USD
+2024-03-31 price ACME 130.00 USD
+2024-02-29 price ACME 111.00 EUR
+2024-03-31 price ACME 120.00 EUR
+2024-03-31 price EUR 1.20 USD
+2024-01-31 price OPTX 2.50 USD
+2024-03-31 price OPTX 0 USD

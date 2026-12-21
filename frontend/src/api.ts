@@ -13,6 +13,9 @@ export type Diagnostics = components["schemas"]["DiagnosticsModel"];
 export type Accounts = components["schemas"]["AccountsModel"];
 export type Dashboard = components["schemas"]["DashboardModel"];
 export type DashboardWidget = components["schemas"]["WidgetModel"];
+export type Commodities = components["schemas"]["CommoditiesModel"];
+export type Commodity = components["schemas"]["CommodityModel"];
+export type CommodityDetail = components["schemas"]["CommodityDetailModel"];
 
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url);
@@ -50,6 +53,11 @@ export const api = {
     getJson<IncomeStatement>(withBase(`/api/v1/reports/income-statement${qs(p)}`)),
   holdings: (p: { as_of?: string; currency?: string }) =>
     getJson<Holdings>(withBase(`/api/v1/reports/holdings${qs(p)}`)),
+  commodities: () => getJson<Commodities>(withBase("/api/v1/commodities")),
+  commodity: (commodity: string) =>
+    getJson<CommodityDetail>(
+      withBase(`/api/v1/commodities/${encodeURIComponent(commodity)}`),
+    ),
   journal: (p: {
     account?: string;
     tag?: string;

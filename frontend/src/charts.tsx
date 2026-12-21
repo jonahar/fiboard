@@ -19,12 +19,15 @@ export const CHART_COLORS = [
 
 export interface ChartPoint {
   label: string;
-  value: number;
+  /** Null = no value at this x (e.g. before a series' first price). */
+  value: number | null;
   incomplete?: boolean;
 }
 
 export interface ChartSeries {
   label: string;
+  /** Tooltip currency when it differs per series; axis uses the prop. */
+  currency?: string;
   points: ChartPoint[];
 }
 
@@ -96,7 +99,7 @@ function Axis({
             key={i}
             x={xFor(i)}
             y={H - 8}
-            textAnchor="middle"
+            textAnchor={i === 0 ? "start" : i === labels.length - 1 ? "end" : "middle"}
             fontSize="11"
             fill="#8a8178"
           >
@@ -157,6 +160,24 @@ function useHiddenSeries(labels: string[]) {
   return { hidden, toggle };
 }
 
+/** Contiguous runs of non-null points, with their x indexes. */
+function lineSegments(
+  points: ChartPoint[],
+): { index: number; value: number }[][] {
+  const segments: { index: number; value: number }[][] = [];
+  let current: { index: number; value: number }[] = [];
+  points.forEach((point, index) => {
+    if (point.value === null) {
+      if (current.length > 0) segments.push(current);
+      current = [];
+    } else {
+      current.push({ index, value: point.value });
+    }
+  });
+  if (current.length > 0) segments.push(current);
+  return segments;
+}
+
 export function LineChart({
   series,
   currency,
@@ -168,7 +189,9 @@ export function LineChart({
   const { hidden, toggle } = useHiddenSeries(series.map((s) => s.label));
   const visible = series.filter((s) => !hidden.has(s.label));
   const labels = series[0]?.points.map((p) => p.label) ?? [];
-  const values = visible.flatMap((s) => s.points.map((p) => p.value));
+  const values = visible.flatMap((s) =>
+    s.points.flatMap((p) => (p.value === null ? [] : [p.value])),
+  );
   if (labels.length === 0 || values.length === 0) {
     return <p className="py-8 text-center text-sm text-muted">No data in this period.</p>;
   }
@@ -202,16 +225,31 @@ export function LineChart({
             const si = series.indexOf(s);
             return (
             <g key={s.label}>
-              <polyline
-                fill="none"
-                stroke={CHART_COLORS[si % CHART_COLORS.length]}
-                strokeWidth="2.5"
-                strokeLinejoin="round"
-                strokeLinecap="round"
-                points={s.points.map((p, i) => `${xFor(i)},${yFor(p.value)}`).join(" ")}
-              />
+              {lineSegments(s.points).map((segment, gi) =>
+                segment.length === 1 ? (
+                  <circle
+                    key={gi}
+                    cx={xFor(segment[0].index)}
+                    cy={yFor(segment[0].value)}
+                    r="3"
+                    fill={CHART_COLORS[si % CHART_COLORS.length]}
+                  />
+                ) : (
+                  <polyline
+                    key={gi}
+                    fill="none"
+                    stroke={CHART_COLORS[si % CHART_COLORS.length]}
+                    strokeWidth="2.5"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    points={segment
+                      .map((p) => `${xFor(p.index)},${yFor(p.value)}`)
+                      .join(" ")}
+                  />
+                ),
+              )}
               {s.points.map((p, i) =>
-                p.incomplete ? (
+                p.incomplete && p.value !== null ? (
                   <circle
                     key={i}
                     cx={xFor(i)}
@@ -223,10 +261,10 @@ export function LineChart({
                   />
                 ) : null,
               )}
-              {hover !== null && s.points[hover] && (
+              {hover !== null && s.points[hover]?.value != null && (
                 <circle
                   cx={xFor(hover)}
-                  cy={yFor(s.points[hover].value)}
+                  cy={yFor(s.points[hover].value as number)}
                   r="4.5"
                   fill={CHART_COLORS[si % CHART_COLORS.length]}
                   stroke="#ffffff"
@@ -256,19 +294,22 @@ export function LineChart({
             }}
           >
             <div className="mb-1 font-medium">{labels[hover]}</div>
-            {visible.map((s) => {
-              const si = series.indexOf(s);
-              return (
-              <div key={s.label} className="tabular flex items-center gap-1.5">
-                <span
-                  className="inline-block h-2 w-2 rounded-full"
-                  style={{ background: CHART_COLORS[si % CHART_COLORS.length] }}
-                />
-                {s.label}: {formatMoney(String(s.points[hover]?.value ?? 0), currency)}
-                {s.points[hover]?.incomplete ? " (incomplete)" : ""}
-              </div>
-              );
-            })}
+            {visible
+              .filter((s) => s.points[hover]?.value != null)
+              .map((s) => {
+                const si = series.indexOf(s);
+                return (
+                  <div key={s.label} className="tabular flex items-center gap-1.5">
+                    <span
+                      className="inline-block h-2 w-2 rounded-full"
+                      style={{ background: CHART_COLORS[si % CHART_COLORS.length] }}
+                    />
+                    {s.label}:{" "}
+                    {formatMoney(String(s.points[hover]?.value), s.currency ?? currency)}
+                    {s.points[hover]?.incomplete ? " (incomplete)" : ""}
+                  </div>
+                );
+              })}
           </div>
         )}
       </div>

@@ -8,14 +8,16 @@ cloud, no telemetry — and gives you a few things done well: a
 **dashboard** (net worth market vs. book, income vs. expenses, plus your
 own declarative charts), a **balance sheet**, an **income statement**,
 **holdings** (cost basis, market value, unrealized gain per position),
-and a fast **journal explorer** with
+**commodities** (metadata, held units, latest prices, and a price-history
+chart per commodity), and a fast **journal explorer** with
 drill-down by account and tag. It is read-only: your ledger file stays the
 source of truth, and Beanlens never modifies it.
 
 ![Beanlens balance sheet](docs/assets/screenshot.png)
 
 > **Status: early development.** The read-only MVP (dashboard, balance
-> sheet, income statement, holdings, journal explorer) works against
+> sheet, income statement, holdings, commodities/prices, journal
+> explorer) works against
 > fixture and real ledgers. There is no PyPI release, Docker image, or
 > password login yet — those are planned. Today you run Beanlens from
 > source (see below).
@@ -274,9 +276,9 @@ rebuild it. Backend-only changes need only a restart.
 ## Roadmap
 
 - **Now:** read-only MVP — dashboard with declarative custom widgets,
-  balance sheet, income statement, holdings basics, journal explorer,
-  conversion controls, diagnostics, file-watch refresh.
-- **Next:** commodities/prices views, documents, error workflows;
+  balance sheet, income statement, holdings basics, commodities/prices,
+  journal explorer, conversion controls, diagnostics, file-watch refresh.
+- **Next:** documents, error workflows;
   optional single-password login and a Docker image for server
   deployment; PyPI release.
 - **Later:** saved views, BQL query console, Python + custom-frontend
