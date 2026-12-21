@@ -61,10 +61,11 @@ The API still honors an explicit non-operating target in a URL.
   warning names the commodity, account, and valuation date. Excluding
   silently would produce a confident wrong number; that is the one
   failure mode this project refuses.
-- **Stale price:** if the newest usable price is more than 30 days older
-  than the valuation date, the value is used but a stale-price warning
-  names the commodity and the price date. 30 days is a reporting
-  threshold, not a correctness claim.
+- **Old price:** the newest usable price is used however old it is,
+  without a warning. Month-end pricing is normal, and a years-old price
+  usually means a residual balance; warning about it is noise that
+  drowns the warnings that matter. Price dates stay visible where they
+  are relevant (e.g. holdings).
 
 ## Dates and periods
 

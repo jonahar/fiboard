@@ -109,6 +109,16 @@ def test_missing_price_is_incomplete_not_silent(multi):
     assert any(w["kind"] == "missing-price" for w in report["warnings"])
 
 
+def test_old_price_is_used_without_warning(multi):
+    # Years-old prices are normal (month-end pricing, residual balances);
+    # only a missing price warns.
+    report = balance_sheet(
+        multi, as_of=date(2026, 12, 21), mode="market", currency="ILS",
+        show_zero=False, show_closed=False,
+    )
+    assert not any(w["kind"] == "stale-price" for w in report["warnings"])
+
+
 def test_journal_filters(multi):
     by_tag = journal(multi, tag="travel")
     assert by_tag["total"] == 1

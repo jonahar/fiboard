@@ -23,7 +23,6 @@ os.environ.setdefault("BEANCOUNT_DISABLE_LOAD_CACHE", "1")
 from beancount import loader  # noqa: E402
 from beancount.core import data  # noqa: E402
 
-STALE_PRICE_DAYS = 30
 ZERO = Decimal(0)
 
 
@@ -139,7 +138,7 @@ class PriceBook:
 
 @dataclass
 class ConversionWarning:
-    kind: str  # "missing-price" | "stale-price" | "cross-rate"
+    kind: str  # "missing-price" | "cross-rate"
     commodity: str
     target: str
     message: str
@@ -181,7 +180,7 @@ class Converter:
                 )
             )
             return None
-        rate, leg_date, path = found
+        rate, _leg_date, path = found
         if len(path) > 2:
             self._warn(
                 ConversionWarning(
@@ -189,16 +188,6 @@ class Converter:
                     currency,
                     self.target,
                     f"{currency} converted to {self.target} via {' → '.join(path)}.",
-                )
-            )
-        age = (self.on - leg_date).days
-        if age > STALE_PRICE_DAYS:
-            self._warn(
-                ConversionWarning(
-                    "stale-price",
-                    currency,
-                    self.target,
-                    f"Latest {currency} price is from {leg_date} ({age} days before {self.on}).",
                 )
             )
         return amount * rate

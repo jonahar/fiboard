@@ -26,7 +26,7 @@ source of truth, and Beanlens never modifies it.
   ledgers that use Beancount plugins.
 - Explicit about money: conversion mode (market / cost / units) and target
   currency are always visible, amounts are decimal-exact end to end, and
-  missing or stale prices are surfaced as warnings — never silently
+  missing prices are surfaced as warnings — never silently
   absorbed into a total. Warnings live behind the ⚠ indicator in the
   header, which opens a dedicated warnings page instead of cluttering
   every report.
@@ -125,7 +125,7 @@ Ledger files ──▶ Python core ──▶ versioned JSON API ──▶ React 
   ledger snapshot it was computed from, so a report and its drill-down
   always agree.
 - **Conversion semantics** (cost vs. market vs. units, price lookup,
-  missing/stale handling, period boundaries) are specified in
+  missing-price handling, period boundaries) are specified in
   [docs/adr/0001-conversion-semantics.md](docs/adr/0001-conversion-semantics.md).
 
 ## Development

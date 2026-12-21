@@ -243,7 +243,6 @@ function WarningsIndicator() {
 
 const WARNING_KIND_LABELS: Record<string, string> = {
   "missing-price": "Missing prices",
-  "stale-price": "Stale prices",
   "cross-rate": "Cross rates",
 };
 
