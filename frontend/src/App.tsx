@@ -1288,8 +1288,10 @@ function Segmented({
           key={option.value}
           onClick={() => onChange(option.value)}
           aria-pressed={value === option.value}
-          className={`rounded-full px-3 py-1 text-sm transition ${
-            value === option.value ? "bg-accent-soft font-medium text-accent" : "text-muted"
+          className={`rounded-full px-3 py-1 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+            value === option.value
+              ? "cursor-default bg-accent-soft font-medium text-accent shadow-sm"
+              : "cursor-pointer text-muted hover:bg-canvas hover:text-ink hover:shadow-sm active:bg-accent-soft"
           }`}
         >
           {option.label}
