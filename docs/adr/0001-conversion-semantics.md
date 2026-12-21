@@ -40,8 +40,10 @@ currency. The mode is always visible in the UI and present in the URL.
   valuation date.
 
 The default target currency is the ledger's first `operating_currency`.
-Conversion choices offered are the operating currencies plus any currency
-appearing in price directives.
+Conversion choices offered are the ledger's operating currencies only
+(amended 21 Dec 2026): any priced commodity would also convert via cross
+rates, but offering every ticker/points commodity as a target is noise.
+The API still honors an explicit non-operating target in a URL.
 
 ## Price lookup
 

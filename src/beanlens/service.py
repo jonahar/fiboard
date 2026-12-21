@@ -58,9 +58,11 @@ class LedgerService:
             "stale": self.is_stale(),
             "operating_currencies": snapshot.operating_currencies,
             "default_currency": snapshot.default_currency,
-            "conversion_currencies": sorted(
-                set(snapshot.operating_currencies) | snapshot.prices.currencies
-            ),
+            # Only operating currencies are offered as conversion targets:
+            # every priced commodity would also "work" via cross rates, but
+            # net worth in a stock ticker is not a meaningful choice.
+            "conversion_currencies": snapshot.operating_currencies
+            or [snapshot.default_currency],
             "settings": self.config.settings.as_dict(),
             "config_file": str(self.config.path) if self.config.path else None,
             "diagnostics_count": len(self.diagnostics()),

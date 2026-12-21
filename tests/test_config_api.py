@@ -22,6 +22,7 @@ def test_status(client):
     body = response.json()
     assert body["default_currency"] == "ILS"
     assert body["settings"]["default_page"] == "balance-sheet"
+    assert body["conversion_currencies"] == ["ILS", "USD"]
     assert body["stale"] is False
     assert body["snapshot_id"]
 
