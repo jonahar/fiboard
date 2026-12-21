@@ -27,9 +27,8 @@ source of truth, and Beanlens never modifies it.
 - Explicit about money: conversion mode (market / cost / units) and target
   currency are always visible, amounts are decimal-exact end to end, and
   missing prices are surfaced as warnings — never silently
-  absorbed into a total. Warnings live behind the ⚠ indicator in the
-  header, which opens a dedicated diagnostics page instead of cluttering
-  every report.
+  absorbed into a total. Warnings live on a dedicated diagnostics page
+  (badged in the sidebar) instead of cluttering every report.
 - Honest about degraded loads: if a ledger plugin can't be imported, it is
   skipped, the reports still render, and a banner on every page says so —
   a skipped plugin can change the numbers, so it never hides behind the
@@ -86,7 +85,7 @@ PYTHONPATH=~/my-ledger uv run beanlens ~/my-ledger/ledger/main.beancount
 ```
 
 `--python-path` is repeatable. If a plugin still fails to import, Beanlens
-shows the `LoadError` on the diagnostics page (⚠ in the header) rather than silently
+shows the `LoadError` on the diagnostics page rather than silently
 loading without it — check the path first.
 
 ## Configuration

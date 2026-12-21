@@ -121,37 +121,100 @@ function Shell() {
     mutationFn: api.reload,
     onSuccess: () => void queryClient.invalidateQueries(),
   });
+  const [navOpen, setNavOpen] = useState(false);
 
   const nav = [
     { to: "/balance-sheet", label: "Balance Sheet" },
     { to: "/income-statement", label: "Income Statement" },
     { to: "/holdings", label: "Holdings" },
     { to: "/journal", label: "Journal" },
-    { to: "/diagnostics", label: "Diagnostics" },
   ] as const;
+
+  const sidebar = (
+    <div className="flex h-full flex-col px-4 py-5">
+      <div className="px-2">
+        <div className="text-2xl font-semibold tracking-tight">Beanlens</div>
+        <div className="mt-0.5 truncate text-sm text-muted" title={status?.title}>
+          {status?.title ?? "loading…"}
+        </div>
+      </div>
+      <nav className="mt-6 flex flex-col gap-1" aria-label="Reports">
+        {nav.map((item) => (
+          <Link
+            key={item.to}
+            to={item.to}
+            onClick={() => setNavOpen(false)}
+            className="rounded-lg px-3 py-2 text-sm text-muted transition hover:bg-accent-soft/60 hover:text-ink"
+            activeProps={{ className: "bg-accent-soft font-medium text-accent" }}
+          >
+            {item.label}
+          </Link>
+        ))}
+      </nav>
+      <div className="mt-auto flex flex-col gap-1">
+        <Link
+          to="/diagnostics"
+          onClick={() => setNavOpen(false)}
+          className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted transition hover:bg-accent-soft/60 hover:text-ink"
+          activeProps={{ className: "bg-accent-soft font-medium text-accent" }}
+        >
+          Diagnostics
+          <DiagnosticsBadge />
+        </Link>
+        <div className="px-3 pt-2 text-xs leading-relaxed text-muted">
+          {status ? `${status.transaction_count} transactions` : ""}
+          <br />
+          Read-only · snapshot {status?.snapshot_id ?? "—"}
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <StatusContext.Provider value={status}>
-      <div className="mx-auto min-h-screen max-w-6xl px-4 pb-16 sm:px-6">
-        <header className="flex flex-wrap items-center gap-x-6 gap-y-3 py-4">
-          <div className="flex items-baseline gap-3">
-            <span className="text-2xl font-semibold tracking-tight">Beanlens</span>
-            <span className="text-sm text-muted">{status?.title ?? "loading…"}</span>
+      <div className="min-h-screen lg:flex">
+        {/* Desktop sidebar */}
+        <aside className="sticky top-0 hidden h-screen w-56 shrink-0 border-r border-line bg-card/60 lg:block">
+          {sidebar}
+        </aside>
+        {/* Mobile drawer */}
+        {navOpen && (
+          <div className="fixed inset-0 z-40 lg:hidden">
+            <button
+              aria-label="Close navigation"
+              className="absolute inset-0 bg-ink/30"
+              onClick={() => setNavOpen(false)}
+            />
+            <aside className="absolute inset-y-0 left-0 w-64 bg-canvas shadow-xl">
+              {sidebar}
+            </aside>
           </div>
-          <nav className="flex gap-1 rounded-full bg-card p-1 shadow-sm ring-1 ring-line">
-            {nav.map((item) => (
-              <Link
-                key={item.to}
-                to={item.to}
-                className="rounded-full px-4 py-1.5 text-sm text-muted transition hover:text-ink"
-                activeProps={{ className: "bg-accent-soft font-medium text-accent" }}
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-          <div className="ml-auto flex items-center gap-3">
-            {status?.stale && (
+        )}
+        <div className="mx-auto w-full max-w-6xl min-w-0 px-4 pb-16 sm:px-6">
+          <header className="flex items-center gap-3 py-4 lg:hidden">
+            <button
+              aria-label="Open navigation"
+              aria-expanded={navOpen}
+              onClick={() => setNavOpen(true)}
+              className="flex h-9 w-9 items-center justify-center rounded-lg bg-card ring-1 ring-line"
+            >
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true">
+                <path
+                  d="M4 7h16M4 12h16M4 17h16"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+            <span className="text-xl font-semibold tracking-tight">Beanlens</span>
+            <span className="truncate text-sm text-muted">{status?.title ?? ""}</span>
+            <span className="ml-auto">
+              <DiagnosticsBadge />
+            </span>
+          </header>
+          {status?.stale && (
+            <div className="flex justify-end py-3">
               <button
                 onClick={() => reload.mutate()}
                 disabled={reload.isPending}
@@ -159,27 +222,25 @@ function Shell() {
               >
                 {reload.isPending ? "Refreshing…" : "Ledger changed — Refresh"}
               </button>
-            )}
-            <DiagnosticsIndicator />
-            <span className="text-xs text-muted">
-              {status ? `${status.transaction_count} transactions` : ""}
-            </span>
+            </div>
+          )}
+          <div className="pt-2 lg:pt-6">
+            <PluginBanner />
+            <main>
+              <Outlet />
+            </main>
+            <footer className="mt-12 text-center text-xs text-muted">
+              Beanlens never modifies your ledger
+            </footer>
           </div>
-        </header>
-        <PluginBanner />
-        <main>
-          <Outlet />
-        </main>
-        <footer className="mt-12 text-center text-xs text-muted">
-          Read-only · snapshot {status?.snapshot_id ?? "—"} · Beanlens never modifies your ledger
-        </footer>
+        </div>
       </div>
     </StatusContext.Provider>
   );
 }
 
 /** Conversion warnings for the default balance-sheet view (today, market,
- * default currency) — the set the header badge and /diagnostics page report. */
+ * default currency) — the set the sidebar badge and /diagnostics page report. */
 function useConversionWarnings() {
   const status = useStatus();
   return useQuery({
@@ -223,7 +284,9 @@ function PluginBanner() {
   );
 }
 
-function DiagnosticsIndicator() {
+/** Warning count badge: ledger diagnostics plus warning-severity
+ * conversion diagnostics. Info items (cross-rates) never badge. */
+function DiagnosticsBadge() {
   const status = useStatus();
   const conversion = useConversionWarnings();
   const warningCount = (conversion.data ?? []).filter(
@@ -232,26 +295,13 @@ function DiagnosticsIndicator() {
   const count = (status?.diagnostics_count ?? 0) + warningCount;
   if (!status || count === 0) return null;
   return (
-    <Link
-      to="/diagnostics"
-      aria-label={`${count} warning${count === 1 ? "" : "s"} — view all`}
-      title={`${count} warning${count === 1 ? "" : "s"} — view all`}
-      className="relative flex h-8 w-8 items-center justify-center rounded-full bg-warn-bg text-warn-ink ring-1 ring-warn-ink/30 transition hover:brightness-95"
+    <span
+      aria-label={`${count} warning${count === 1 ? "" : "s"}`}
+      title={`${count} warning${count === 1 ? "" : "s"}`}
+      className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-warn-ink px-1.5 text-[11px] font-semibold text-white"
     >
-      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true">
-        <path
-          d="M12 4 2.5 20h19L12 4Z"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinejoin="round"
-        />
-        <path d="M12 10v4.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-        <circle cx="12" cy="17.2" r="1" fill="currentColor" />
-      </svg>
-      <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-warn-ink px-1 text-[10px] font-semibold text-white">
-        {count}
-      </span>
-    </Link>
+      {count}
+    </span>
   );
 }
 
