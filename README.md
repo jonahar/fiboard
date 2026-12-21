@@ -16,10 +16,9 @@ source of truth, and Beanlens never modifies it.
 
 > **Status: early development.** The read-only MVP (dashboard, balance
 > sheet, income statement, holdings, journal explorer) works against
-> fixture and real
-> ledgers.
-> There is no PyPI release, Docker image, or password login yet — those are
-> planned. Today you run Beanlens from source (see below).
+> fixture and real ledgers. There is no PyPI release, Docker image, or
+> password login yet — those are planned. Today you run Beanlens from
+> source (see below).
 
 ## What Beanlens is / isn't
 
@@ -30,8 +29,11 @@ source of truth, and Beanlens never modifies it.
 - Explicit about money: conversion mode (market / cost / units) and target
   currency are always visible, amounts are decimal-exact end to end, and
   missing prices are surfaced as warnings — never silently
-  absorbed into a total. Warnings live on a dedicated diagnostics page
-  (badged in the sidebar) instead of cluttering every report.
+  absorbed into a total (unconvertible positions show as residuals next
+  to the total). Conversion resolves cross-rates through intermediate
+  currencies when no direct price exists. Warnings live on a dedicated
+  diagnostics page (badged in the sidebar) instead of cluttering every
+  report.
 - Honest about degraded loads: if a ledger plugin can't be imported, it is
   skipped, the reports still render, and a banner on every page says so —
   a skipped plugin can change the numbers, so it never hides behind the
@@ -45,8 +47,8 @@ source of truth, and Beanlens never modifies it.
 **Isn't (yet):**
 
 - An editor. No write-back, no statement import.
-- A Fava clone. Feature parity is not the goal; three jobs done well, then
-  growth in slices.
+- A Fava clone. Feature parity is not the goal; a few reports done well,
+  then growth in slices.
 - Multi-user or hosted. Single user, localhost by default.
 
 ## Quickstart
@@ -91,11 +93,29 @@ PYTHONPATH=~/my-ledger uv run beanlens ~/my-ledger/ledger/main.beancount
 shows the `LoadError` on the diagnostics page rather than silently
 loading without it — check the path first.
 
+### Command-line options
+
+```
+beanlens [--host HOST] [--port PORT] [--config PATH]
+         [--prefix /beanlens] [--python-path DIR]
+         [--allow-insecure-remote] LEDGER
+```
+
+- `--host` / `--port` — bind address (default `127.0.0.1:8765`).
+  Binding a non-localhost interface is refused unless you pass
+  `--allow-insecure-remote`: Beanlens has no login yet, so anyone who
+  can reach the port can read your ledger. Prefer a reverse proxy (see
+  below).
+- `--config` — path to `beanlens.toml` (default: next to the ledger).
+- `--prefix` — serve under a URL sub-path behind a reverse proxy.
+- `--python-path` — extra directory for plugin imports (repeatable).
+
 ## Configuration
 
 Beanlens reads an optional sidecar file, `beanlens.toml`, next to your main
-ledger file. If it doesn't exist, defaults apply. Three settings are
-supported, all optional:
+ledger file. If it doesn't exist, defaults apply. Three top-level
+settings are supported, all optional, plus the dashboard widgets
+declared further below:
 
 ```toml
 default_page = "dashboard"   # dashboard | balance-sheet | income-statement | holdings | journal
@@ -245,6 +265,11 @@ Checks (all of them, as CI runs):
 
 That runs backend tests (`pytest`), lint (`ruff`), typecheck (`mypy`),
 frontend typecheck/tests/build, and the OpenAPI client drift check.
+
+Note: the server serves the pre-built frontend from
+`src/beanlens/static/` (not in git), so after pulling frontend changes
+re-run `./scripts/build-frontend.sh` — `git pull` alone does not
+rebuild it. Backend-only changes need only a restart.
 
 ## Roadmap
 
