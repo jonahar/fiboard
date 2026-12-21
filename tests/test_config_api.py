@@ -79,3 +79,19 @@ def test_config_invalid_is_diagnostic(tmp_path):
     result = load_config(ledger)
     assert len(result.errors) == 3
     assert result.settings.default_page == "balance-sheet"
+
+
+def test_root_redirects_to_default_page(client):
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code == 307
+    assert response.headers["location"] == "/balance-sheet"
+
+
+def test_root_redirects_to_configured_page(tmp_path):
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text('option "operating_currency" "USD"\n')
+    (tmp_path / "beanlens.toml").write_text('default_page = "journal"\n')
+    client = TestClient(create_app(LedgerService(ledger)))
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code == 307
+    assert response.headers["location"] == "/journal"

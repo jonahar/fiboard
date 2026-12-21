@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -160,6 +160,13 @@ def create_app(service: LedgerService) -> FastAPI:
             raise HTTPException(status_code=404, detail="Transaction not found in snapshot")
         return detail
 
+    @app.get("/", include_in_schema=False)
+    def root() -> RedirectResponse:
+        # Server-side redirect so / lands on the default page immediately,
+        # without depending on the SPA booting or fetching status first.
+        # default_page defaults to balance-sheet when no config exists.
+        return RedirectResponse(f"/{service.config.settings.default_page}", status_code=307)
+
     static_dir = Path(__file__).parent / "static"
     if static_dir.is_dir() and (static_dir / "index.html").exists():
         assets = static_dir / "assets"
@@ -171,12 +178,14 @@ def create_app(service: LedgerService) -> FastAPI:
             candidate = static_dir / path
             if path and candidate.is_file():
                 return FileResponse(candidate)
-            return FileResponse(static_dir / "index.html")
+            return FileResponse(
+                static_dir / "index.html", headers={"Cache-Control": "no-cache"}
+            )
 
     else:
 
-        @app.get("/", include_in_schema=False)
-        def root() -> JSONResponse:
+        @app.get("/api", include_in_schema=False)
+        def api_root() -> JSONResponse:
             return JSONResponse(
                 {
                     "beanlens": __version__,
