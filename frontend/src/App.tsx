@@ -10,6 +10,7 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type HoldingRow, type Status, type Transaction, type TreeNode } from "./api";
+import { filterCurrencies } from "./currency";
 import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
 
 const StatusContext = createContext<Status | null>(null);
@@ -370,6 +371,150 @@ function Headline({
   );
 }
 
+function CurrencyCombobox({
+  value,
+  currencies,
+  pinned,
+  onChange,
+  inputClass,
+}: {
+  value: string;
+  currencies: string[];
+  pinned: string[];
+  onChange: (currency: string) => void;
+  inputClass: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(value);
+  const [dirty, setDirty] = useState(false);
+  const [highlight, setHighlight] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // Until the user types, show the full list (pinned first); typing filters.
+  const options = filterCurrencies(currencies, dirty ? text : "", pinned);
+
+  useEffect(() => {
+    if (!open) setText(value);
+  }, [value, open]);
+
+  useEffect(() => {
+    listRef.current
+      ?.querySelector(`[data-index="${highlight}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [highlight, open]);
+
+  const openList = () => {
+    setText(value);
+    setDirty(false);
+    setHighlight(Math.max(0, filterCurrencies(currencies, "", pinned).indexOf(value)));
+    setOpen(true);
+  };
+
+  const select = (currency: string) => {
+    onChange(currency);
+    setText(currency);
+    setDirty(false);
+    setOpen(false);
+    inputRef.current?.blur();
+  };
+
+  const revert = () => {
+    setText(value);
+    setDirty(false);
+    setOpen(false);
+  };
+
+  return (
+    <div className="relative">
+      <input
+        ref={inputRef}
+        role="combobox"
+        aria-label="Target currency"
+        aria-expanded={open}
+        aria-controls="currency-listbox"
+        aria-activedescendant={open && options[highlight] ? `currency-option-${highlight}` : undefined}
+        aria-autocomplete="list"
+        autoComplete="off"
+        spellCheck={false}
+        className={`${inputClass} w-32 pr-7 uppercase`}
+        value={open ? text : value}
+        onFocus={(e) => {
+          openList();
+          e.target.select();
+        }}
+        onClick={() => {
+          if (!open) openList();
+        }}
+        onChange={(e) => {
+          setText(e.target.value);
+          setDirty(true);
+          setOpen(true);
+          setHighlight(0);
+        }}
+        onBlur={revert}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            if (!open) {
+              openList();
+              return;
+            }
+            const delta = e.key === "ArrowDown" ? 1 : -1;
+            setHighlight((h) =>
+              options.length ? (h + delta + options.length) % options.length : 0,
+            );
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            if (open && options[highlight]) select(options[highlight]);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            revert();
+            inputRef.current?.blur();
+          }
+        }}
+      />
+      <span aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted">
+        ▾
+      </span>
+      {open && (
+        <ul
+          ref={listRef}
+          id="currency-listbox"
+          role="listbox"
+          aria-label="Currencies"
+          className="absolute left-0 top-full z-20 mt-1 max-h-64 w-40 overflow-y-auto rounded-2xl bg-card p-1 shadow-lg ring-1 ring-line"
+        >
+          {options.length === 0 ? (
+            <li className="px-3 py-1.5 text-sm text-muted">No matches</li>
+          ) : (
+            options.map((c, i) => (
+              <li
+                key={c}
+                id={`currency-option-${i}`}
+                data-index={i}
+                role="option"
+                aria-selected={c === value}
+                className={`cursor-pointer rounded-full px-3 py-1.5 text-sm ${
+                  i === highlight ? "bg-accent-soft font-medium text-accent" : ""
+                } ${c === value && i !== highlight ? "font-medium" : ""}`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  select(c);
+                }}
+                onMouseEnter={() => setHighlight(i)}
+              >
+                {c}
+                {pinned.includes(c) && <span className="ml-2 text-xs text-muted">operating</span>}
+              </li>
+            ))
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function ReportControls({
   search,
   onChange,
@@ -404,18 +549,13 @@ function ReportControls({
       </div>
       )}
       {conversion !== "units" && (
-        <select
-          aria-label="Target currency"
-          className={inputClass}
+        <CurrencyCombobox
           value={currency}
-          onChange={(e) => onChange({ currency: e.target.value })}
-        >
-          {(status?.conversion_currencies ?? [currency]).map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
+          currencies={status?.conversion_currencies ?? [currency]}
+          pinned={status?.operating_currencies ?? []}
+          onChange={(c) => onChange({ currency: c })}
+          inputClass={inputClass}
+        />
       )}
       {dateField === "as_of" ? (
         <label className="flex items-center gap-2 text-sm text-muted">
