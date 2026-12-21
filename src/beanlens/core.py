@@ -138,14 +138,21 @@ class PriceBook:
 
 @dataclass
 class ConversionWarning:
-    kind: str  # "missing-price" | "cross-rate"
+    kind: str  # "missing-price" (warning) | "cross-rate" (info)
     commodity: str
     target: str
     message: str
 
+    @property
+    def severity(self) -> str:
+        # Cross-rates are normal, intended conversion; they are reported
+        # for transparency, not as warnings.
+        return "info" if self.kind == "cross-rate" else "warning"
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "kind": self.kind,
+            "severity": self.severity,
             "commodity": self.commodity,
             "target": self.target,
             "message": self.message,

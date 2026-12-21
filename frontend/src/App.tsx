@@ -5,6 +5,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  redirect,
   useNavigate,
 } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -59,10 +60,17 @@ const holdingsRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): ReportSearch => s as ReportSearch,
   component: HoldingsPage,
 });
+const diagnosticsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/diagnostics",
+  component: DiagnosticsPage,
+});
 const warningsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/warnings",
-  component: WarningsPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/diagnostics" });
+  },
 });
 const journalRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -78,6 +86,7 @@ export const router = createRouter({
     incomeRoute,
     holdingsRoute,
     journalRoute,
+    diagnosticsRoute,
     warningsRoute,
   ]),
 });
@@ -118,6 +127,7 @@ function Shell() {
     { to: "/income-statement", label: "Income Statement" },
     { to: "/holdings", label: "Holdings" },
     { to: "/journal", label: "Journal" },
+    { to: "/diagnostics", label: "Diagnostics" },
   ] as const;
 
   return (
@@ -150,7 +160,7 @@ function Shell() {
                 {reload.isPending ? "Refreshing…" : "Ledger changed — Refresh"}
               </button>
             )}
-            <WarningsIndicator />
+            <DiagnosticsIndicator />
             <span className="text-xs text-muted">
               {status ? `${status.transaction_count} transactions` : ""}
             </span>
@@ -169,7 +179,7 @@ function Shell() {
 }
 
 /** Conversion warnings for the default balance-sheet view (today, market,
- * default currency) — the set the header badge and /warnings page report. */
+ * default currency) — the set the header badge and /diagnostics page report. */
 function useConversionWarnings() {
   const status = useStatus();
   return useQuery({
@@ -191,7 +201,7 @@ function useDiagnostics() {
 }
 
 /** A skipped plugin can change the numbers, so it banners every page
- * instead of hiding behind the warnings count. */
+ * instead of hiding behind the diagnostics count. */
 function PluginBanner() {
   const diagnostics = useDiagnostics();
   const skipped = (diagnostics.data?.diagnostics ?? []).filter(
@@ -206,21 +216,24 @@ function PluginBanner() {
       {skipped.map((d, i) => (
         <p key={i}>{d.message}</p>
       ))}
-      <Link to="/warnings" className="font-medium underline">
-        Details on the warnings page
+      <Link to="/diagnostics" className="font-medium underline">
+        Details on the diagnostics page
       </Link>
     </div>
   );
 }
 
-function WarningsIndicator() {
+function DiagnosticsIndicator() {
   const status = useStatus();
   const conversion = useConversionWarnings();
-  const count = (status?.diagnostics_count ?? 0) + (conversion.data?.length ?? 0);
+  const warningCount = (conversion.data ?? []).filter(
+    (w) => w.severity === "warning",
+  ).length;
+  const count = (status?.diagnostics_count ?? 0) + warningCount;
   if (!status || count === 0) return null;
   return (
     <Link
-      to="/warnings"
+      to="/diagnostics"
       aria-label={`${count} warning${count === 1 ? "" : "s"} — view all`}
       title={`${count} warning${count === 1 ? "" : "s"} — view all`}
       className="relative flex h-8 w-8 items-center justify-center rounded-full bg-warn-bg text-warn-ink ring-1 ring-warn-ink/30 transition hover:brightness-95"
@@ -247,7 +260,7 @@ const WARNING_KIND_LABELS: Record<string, string> = {
   "cross-rate": "Cross rates",
 };
 
-function WarningsPage() {
+function DiagnosticsPage() {
   const status = useStatus();
   const diagnostics = useDiagnostics();
   const conversion = useConversionWarnings();
@@ -260,19 +273,19 @@ function WarningsPage() {
   const empty = diag.length === 0 && warnings.length === 0;
   return (
     <>
-      <h1 className="mb-4 text-xl font-semibold">Warnings</h1>
+      <h1 className="mb-4 text-xl font-semibold">Diagnostics</h1>
       {(diagnostics.isLoading || conversion.isLoading) && <p className="text-muted">Loading…</p>}
       {empty && !diagnostics.isLoading && !conversion.isLoading && (
         <Card>
-          <p className="text-muted">No warnings. The ledger loaded cleanly and every amount
-          converts with a current price.</p>
+          <p className="text-muted">Nothing to report. The ledger loaded cleanly and
+          every amount converts directly.</p>
         </Card>
       )}
       <div className="space-y-4">
         {diag.length > 0 && (
           <Card>
             <h2 className="mb-2 font-semibold text-error-ink">
-              Ledger diagnostics ({diag.length})
+              Errors ({diag.length})
             </h2>
             <p className="mb-3 text-sm text-muted">
               Problems reported by Beancount while loading — plugin failures, invalid
@@ -306,7 +319,12 @@ function WarningsPage() {
         )}
         {[...byKind.entries()].map(([kind, items]) => (
           <Card key={kind}>
-            <h2 className="mb-2 font-semibold text-warn-ink">
+            <h2
+              className={`mb-2 font-semibold ${
+                items[0]?.severity === "info" ? "text-muted" : "text-warn-ink"
+              }`}
+            >
+              {items[0]?.severity === "info" ? "Information — " : "Warnings — "}
               {WARNING_KIND_LABELS[kind] ?? kind} ({items.length})
             </h2>
             <ul className="space-y-1.5 text-sm">
@@ -318,9 +336,9 @@ function WarningsPage() {
         ))}
         {warnings.length > 0 && (
           <p className="text-xs text-muted">
-            Conversion warnings are evaluated for the balance sheet as of today, at market
-            value in {status?.default_currency}. Other dates or currencies can warn
-            differently; reports link here when their own view is affected.
+            Conversion diagnostics are evaluated for the balance sheet as of today, at
+            market value in {status?.default_currency}. Other dates or currencies can
+            differ; reports link here when their own view has warnings.
           </p>
         )}
       </div>
@@ -329,11 +347,12 @@ function WarningsPage() {
 }
 
 /** Subtle inline hint on a report whose own view has conversion warnings. */
-function WarningsHint({ count }: { count: number }) {
+function WarningsHint({ warnings }: { warnings: { severity: string }[] }) {
+  const count = warnings.filter((w) => w.severity === "warning").length;
   if (count === 0) return null;
   return (
     <p className="mb-4 text-sm text-warn-ink">
-      <Link to="/warnings" className="underline decoration-warn-ink/40 underline-offset-2">
+      <Link to="/diagnostics" className="underline decoration-warn-ink/40 underline-offset-2">
         ⚠ {count} conversion warning{count === 1 ? "" : "s"} in this view
       </Link>
     </p>
@@ -763,7 +782,7 @@ function BalanceSheetPage() {
       {query.isError && <p className="text-error-ink">Failed to load balance sheet.</p>}
       {data && (
         <>
-          <WarningsHint count={data.warnings.length} />
+          <WarningsHint warnings={data.warnings} />
           <div className="mb-4 grid gap-3 sm:grid-cols-3">
             <Headline label="Net worth" amount={netWorth} currency={data.currency} accent />
             <Headline label="Assets" amount={totals.assets as string} currency={data.currency} />
@@ -831,7 +850,7 @@ function HoldingsPage() {
       {query.isError && <p className="text-error-ink">Failed to load holdings.</p>}
       {data && (
         <>
-          <WarningsHint count={data.warnings.length} />
+          <WarningsHint warnings={data.warnings} />
           <div className="mb-4 grid gap-3 sm:grid-cols-3">
             <Headline
               label="Market value"
@@ -1009,7 +1028,7 @@ function IncomeStatementPage() {
       {query.isError && <p className="text-error-ink">Failed to load income statement.</p>}
       {data && (
         <>
-          <WarningsHint count={data.warnings.length} />
+          <WarningsHint warnings={data.warnings} />
           <div className="mb-4 grid gap-3 sm:grid-cols-3">
             <Headline label="Income" amount={totals.income as string} currency={data.currency} />
             <Headline

@@ -1549,6 +1549,10 @@
             "type": "string",
             "title": "Kind"
           },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
           "commodity": {
             "type": "string",
             "title": "Commodity"
@@ -1565,6 +1569,7 @@
         "type": "object",
         "required": [
           "kind",
+          "severity",
           "commodity",
           "target",
           "message"

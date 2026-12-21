@@ -47,6 +47,7 @@ class DiagnosticsModel(BaseModel):
 
 class WarningModel(BaseModel):
     kind: str
+    severity: str
     commodity: str
     target: str
     message: str

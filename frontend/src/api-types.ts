@@ -456,6 +456,8 @@ export interface components {
         WarningModel: {
             /** Kind */
             kind: string;
+            /** Severity */
+            severity: string;
             /** Commodity */
             commodity: string;
             /** Target */

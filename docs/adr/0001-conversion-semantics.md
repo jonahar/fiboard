@@ -55,7 +55,8 @@ The API still honors an explicit non-operating target in a URL.
 - If no direct C→X price exists, Beanlens searches the price graph:
   inverse rates (X→C) and cross rates through intermediate currencies
   (e.g. ACME→USD→EUR), using each leg's latest price ≤ D. The path used
-  is reported in warnings when it is not direct.
+  is reported as information (not a warning) on the diagnostics page
+  when it is not direct: cross-rates are normal, intended conversion.
 - **Missing price:** the position cannot be valued. It is excluded from
   the numeric total, the total is flagged `incomplete: true`, and a
   warning names the commodity, account, and valuation date. The

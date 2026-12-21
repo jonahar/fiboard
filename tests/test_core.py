@@ -73,7 +73,7 @@ def test_multi_market_conversion_cross_rate(multi):
     # Checking 68000 ILS; USD bank: 2000-1000-600+560 = 960 USD -> 3552 ILS
     # Assets = 68000 + 3552 + 5901.50 = 77453.50
     assert Decimal(report["totals"]["assets"]) == Decimal("77453.5")
-    assert any(w["kind"] == "cross-rate" for w in report["warnings"])
+    assert any(w["kind"] == "cross-rate" and w["severity"] == "info" for w in report["warnings"])
 
 
 def test_multi_cost_mode(multi):
