@@ -1,4 +1,5 @@
 import type { components } from "./api-types";
+import { withBase } from "./base";
 
 export type Status = components["schemas"]["StatusModel"];
 export type BalanceSheet = components["schemas"]["BalanceSheetModel"];
@@ -29,26 +30,26 @@ function qs(params: Record<string, string | number | boolean | undefined>): stri
 }
 
 export const api = {
-  status: () => getJson<Status>("/api/v1/status"),
+  status: () => getJson<Status>(withBase("/api/v1/status")),
   reload: async (): Promise<Status> => {
-    const response = await fetch("/api/v1/reload", { method: "POST" });
+    const response = await fetch(withBase("/api/v1/reload"), { method: "POST" });
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
     return (await response.json()) as Status;
   },
-  diagnostics: () => getJson<Diagnostics>("/api/v1/diagnostics"),
+  diagnostics: () => getJson<Diagnostics>(withBase("/api/v1/diagnostics")),
   dashboard: (p: {
     period?: string;
     granularity?: string;
     currency?: string;
     as_of?: string;
-  }) => getJson<Dashboard>(`/api/v1/dashboard${qs(p)}`),
-  accounts: () => getJson<Accounts>("/api/v1/accounts"),
+  }) => getJson<Dashboard>(withBase(`/api/v1/dashboard${qs(p)}`)),
+  accounts: () => getJson<Accounts>(withBase("/api/v1/accounts")),
   balanceSheet: (p: { as_of?: string; conversion: string; currency?: string }) =>
-    getJson<BalanceSheet>(`/api/v1/reports/balance-sheet${qs(p)}`),
+    getJson<BalanceSheet>(withBase(`/api/v1/reports/balance-sheet${qs(p)}`)),
   incomeStatement: (p: { from?: string; to?: string; conversion: string; currency?: string }) =>
-    getJson<IncomeStatement>(`/api/v1/reports/income-statement${qs(p)}`),
+    getJson<IncomeStatement>(withBase(`/api/v1/reports/income-statement${qs(p)}`)),
   holdings: (p: { as_of?: string; currency?: string }) =>
-    getJson<Holdings>(`/api/v1/reports/holdings${qs(p)}`),
+    getJson<Holdings>(withBase(`/api/v1/reports/holdings${qs(p)}`)),
   journal: (p: {
     account?: string;
     tag?: string;
@@ -57,6 +58,6 @@ export const api = {
     q?: string;
     limit: number;
     offset: number;
-  }) => getJson<Journal>(`/api/v1/journal${qs(p)}`),
-  transaction: (id: string) => getJson<Transaction>(`/api/v1/journal/${id}`),
+  }) => getJson<Journal>(withBase(`/api/v1/journal${qs(p)}`)),
+  transaction: (id: string) => getJson<Transaction>(withBase(`/api/v1/journal/${id}`)),
 };

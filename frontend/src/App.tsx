@@ -18,6 +18,7 @@ import {
   type Transaction,
   type TreeNode,
 } from "./api";
+import { basePath } from "./base";
 import { Donut, GroupedBars, LineChart } from "./charts";
 import { searchAccounts } from "./account-search";
 import { filterCurrencies } from "./currency";
@@ -100,6 +101,8 @@ const journalRoute = createRoute({
 });
 
 export const router = createRouter({
+  // Set when served under a reverse-proxy sub-path (--prefix).
+  basepath: basePath() || undefined,
   routeTree: rootRoute.addChildren([
     indexRoute,
     dashboardRoute,

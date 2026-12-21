@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .app import create_app, is_localhost
+from .app import create_app, is_localhost, normalize_prefix
 from .service import LedgerService
 
 
@@ -20,6 +20,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8765, help="Bind port (default 8765)")
     parser.add_argument("--config", type=Path, default=None, help="Path to beanlens.toml")
+    parser.add_argument(
+        "--prefix",
+        default="",
+        metavar="/beanlens",
+        help="Serve the whole app under this URL sub-path, for mounting "
+        "behind a reverse proxy on a shared origin (the proxy forwards "
+        "the path unchanged and handles authentication). Default: serve "
+        "at the root.",
+    )
     parser.add_argument(
         "--python-path",
         type=Path,
@@ -39,6 +48,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--version", action="version", version=f"beanlens {__version__}")
     args = parser.parse_args(argv)
+    try:
+        prefix = normalize_prefix(args.prefix)
+    except ValueError as error:
+        parser.error(str(error))
 
     if not args.ledger.exists():
         print(f"beanlens: ledger file not found: {args.ledger}", file=sys.stderr)
@@ -58,11 +71,13 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Beanlens serving {status['title']} ({status['transaction_count']} transactions)")
     if status["diagnostics_count"]:
         print(f"  {status['diagnostics_count']} diagnostic(s) — see the warnings page in the UI")
-    print(f"  http://{args.host}:{args.port}")
+    print(f"  http://{args.host}:{args.port}{prefix}/")
 
     import uvicorn
 
-    uvicorn.run(create_app(service), host=args.host, port=args.port, log_level="warning")
+    uvicorn.run(
+        create_app(service, prefix=prefix), host=args.host, port=args.port, log_level="warning"
+    )
     return 0
 
 

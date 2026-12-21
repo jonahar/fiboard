@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import ipaddress
+import json
+import re
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import Response
 
 from . import __version__
 from .core import balance_sheet, holdings, income_statement, journal
@@ -31,6 +34,38 @@ from .service import LedgerService
 Conversion = Literal["market", "cost", "units"]
 Period = Literal["6m", "12m", "2y", "5y", "all"]
 Granularity = Literal["monthly", "quarterly", "yearly"]
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+_PREFIX_SEGMENT = re.compile(r"^[A-Za-z0-9._~-]+$")
+
+
+def normalize_prefix(raw: str | None) -> str:
+    """Normalize a reverse-proxy sub-path prefix.
+
+    "" (or "/") means no prefix. Otherwise the result has a leading
+    slash and no trailing slash, e.g. "/beanlens" or "/apps/beanlens".
+    Raises ValueError for anything that is not a plain URL path.
+    """
+    if raw is None:
+        return ""
+    prefix = raw.strip()
+    if prefix in ("", "/"):
+        return ""
+    if not prefix.startswith("/"):
+        prefix = "/" + prefix
+    prefix = prefix.rstrip("/")
+    segments = prefix[1:].split("/")
+    if any(
+        segment in ("", ".", "..") or not _PREFIX_SEGMENT.match(segment)
+        for segment in segments
+    ):
+        raise ValueError(
+            f"invalid --prefix {raw!r}: expected a plain URL path like "
+            "/beanlens (letters, digits, '-', '_', '.', '~' per segment; "
+            "no spaces, query string, or '..')"
+        )
+    return prefix
 
 
 class AuthSeamMiddleware(BaseHTTPMiddleware):
@@ -56,34 +91,44 @@ def is_localhost(host: str) -> bool:
         return False
 
 
-def create_app(service: LedgerService) -> FastAPI:
-    app = FastAPI(title="Beanlens API", version=__version__)
+def create_app(service: LedgerService, prefix: str = "") -> FastAPI:
+    # With a prefix, the whole app (API, SPA, assets, redirects) lives
+    # under it, so an authenticating reverse proxy can mount Beanlens on
+    # a sub-path of a shared origin and forward the path unchanged.
+    prefix = normalize_prefix(prefix)
+    app = FastAPI(
+        title="Beanlens API",
+        version=__version__,
+        docs_url=f"{prefix}/docs",
+        redoc_url=f"{prefix}/redoc",
+        openapi_url=f"{prefix}/openapi.json",
+    )
     app.add_middleware(AuthSeamMiddleware)
 
-    @app.get("/api/v1/status", response_model=StatusModel)
+    @app.get(f"{prefix}/api/v1/status", response_model=StatusModel)
     def status() -> dict:
         return service.status()
 
-    @app.post("/api/v1/reload", response_model=StatusModel)
+    @app.post(f"{prefix}/api/v1/reload", response_model=StatusModel)
     def reload() -> dict:
         service.reload()
         return service.status()
 
-    @app.get("/api/v1/diagnostics", response_model=DiagnosticsModel)
+    @app.get(f"{prefix}/api/v1/diagnostics", response_model=DiagnosticsModel)
     def diagnostics() -> dict:
         return {
             "snapshot_id": service.snapshot.snapshot_id,
             "diagnostics": [d.as_dict() for d in service.diagnostics()],
         }
 
-    @app.get("/api/v1/accounts", response_model=AccountsModel)
+    @app.get(f"{prefix}/api/v1/accounts", response_model=AccountsModel)
     def accounts() -> dict:
         return {
             "snapshot_id": service.snapshot.snapshot_id,
             "accounts": service.accounts(),
         }
 
-    @app.get("/api/v1/dashboard", response_model=DashboardModel)
+    @app.get(f"{prefix}/api/v1/dashboard", response_model=DashboardModel)
     def get_dashboard(
         period: Period = "12m",
         granularity: Granularity | None = None,
@@ -99,7 +144,7 @@ def create_app(service: LedgerService) -> FastAPI:
             as_of=as_of or date.today(),
         )
 
-    @app.get("/api/v1/reports/balance-sheet", response_model=BalanceSheetModel)
+    @app.get(f"{prefix}/api/v1/reports/balance-sheet", response_model=BalanceSheetModel)
     def get_balance_sheet(
         as_of: date | None = None,
         conversion: Conversion = "market",
@@ -117,7 +162,7 @@ def create_app(service: LedgerService) -> FastAPI:
             show_closed=settings.show_closed_accounts if show_closed is None else show_closed,
         )
 
-    @app.get("/api/v1/reports/income-statement", response_model=IncomeStatementModel)
+    @app.get(f"{prefix}/api/v1/reports/income-statement", response_model=IncomeStatementModel)
     def get_income_statement(
         from_: Annotated[date | None, Query(alias="from")] = None,
         to: date | None = None,
@@ -141,7 +186,7 @@ def create_app(service: LedgerService) -> FastAPI:
         result["from_"] = result.pop("from")
         return result
 
-    @app.get("/api/v1/reports/holdings", response_model=HoldingsModel)
+    @app.get(f"{prefix}/api/v1/reports/holdings", response_model=HoldingsModel)
     def get_holdings(
         as_of: date | None = None,
         currency: str | None = None,
@@ -152,7 +197,7 @@ def create_app(service: LedgerService) -> FastAPI:
             currency=currency or service.snapshot.default_currency,
         )
 
-    @app.get("/api/v1/journal", response_model=JournalModel)
+    @app.get(f"{prefix}/api/v1/journal", response_model=JournalModel)
     def get_journal(
         account: str | None = None,
         tag: str | None = None,
@@ -173,45 +218,69 @@ def create_app(service: LedgerService) -> FastAPI:
             offset=offset,
         )
 
-    @app.get("/api/v1/journal/{txn_id}", response_model=TransactionModel)
+    @app.get(f"{prefix}/api/v1/journal/{{txn_id}}", response_model=TransactionModel)
     def get_transaction(txn_id: str) -> dict:
         detail = service.transaction_detail(txn_id)
         if detail is None:
             raise HTTPException(status_code=404, detail="Transaction not found in snapshot")
         return detail
 
-    @app.get("/", include_in_schema=False)
-    def root() -> RedirectResponse:
-        # Server-side redirect so / lands on the default page immediately,
-        # without depending on the SPA booting or fetching status first.
-        # default_page defaults to dashboard when no config exists.
-        return RedirectResponse(f"/{service.config.settings.default_page}", status_code=307)
+    def root_redirect() -> RedirectResponse:
+        # Server-side redirect so the app root lands on the default page
+        # immediately, without depending on the SPA booting or fetching
+        # status first. default_page defaults to dashboard when no config
+        # exists. The Location is path-only, so it stays correct behind a
+        # TLS-terminating proxy regardless of forwarded host/proto.
+        return RedirectResponse(
+            f"{prefix}/{service.config.settings.default_page}", status_code=307
+        )
 
-    static_dir = Path(__file__).parent / "static"
+    app.get("/", include_in_schema=False)(root_redirect)
+    if prefix:
+        # The bare prefix and prefix-with-slash both land on the app.
+        app.get(prefix, include_in_schema=False)(root_redirect)
+        app.get(f"{prefix}/", include_in_schema=False)(root_redirect)
+
+    static_dir = STATIC_DIR
     if static_dir.is_dir() and (static_dir / "index.html").exists():
         assets = static_dir / "assets"
         if assets.is_dir():
-            app.mount("/assets", StaticFiles(directory=assets), name="assets")
+            app.mount(f"{prefix}/assets", StaticFiles(directory=assets), name="assets")
 
-        @app.get("/{path:path}", include_in_schema=False)
-        def spa(path: str) -> FileResponse:
-            candidate = static_dir / path
-            if path and candidate.is_file():
+        def index_response() -> Response:
+            index = static_dir / "index.html"
+            if not prefix:
+                return FileResponse(index, headers={"Cache-Control": "no-cache"})
+            # Tell the SPA its base path and point built asset URLs under
+            # the prefix; the bundle itself is prefix-agnostic.
+            html = index.read_text(encoding="utf-8")
+            html = html.replace('="/assets/', f'="{prefix}/assets/')
+            injection = f"<script>window.__BEANLENS_BASE__={json.dumps(prefix)};</script>"
+            html = html.replace("</head>", f"{injection}</head>", 1)
+            return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+        @app.get(f"{prefix}/{{path:path}}", include_in_schema=False)
+        def spa(path: str) -> Response:
+            candidate = (static_dir / path).resolve()
+            if (
+                path
+                and candidate.is_file()
+                and candidate.is_relative_to(static_dir.resolve())
+                and candidate.name != "index.html"
+            ):
                 return FileResponse(candidate)
-            return FileResponse(
-                static_dir / "index.html", headers={"Cache-Control": "no-cache"}
-            )
+            return index_response()
 
     else:
 
-        @app.get("/api", include_in_schema=False)
+        @app.get(f"{prefix}/api", include_in_schema=False)
         def api_root() -> JSONResponse:
             return JSONResponse(
                 {
                     "beanlens": __version__,
                     "message": "Frontend not built. Run ./scripts/build-frontend.sh "
                     "or use the Vite dev server.",
-                    "api": "/api/v1/status",
+                    "api": f"{prefix}/api/v1/status",
                 }
             )
 

@@ -155,6 +155,50 @@ error card and a diagnostic; it never breaks the rest of the page.
 See [docs/extensions.md](docs/extensions.md) for the full vocabulary
 and its limits.
 
+## Behind a reverse proxy
+
+Beanlens has no login yet, so for server deployment put it behind a
+reverse proxy that handles authentication, and keep Beanlens itself
+bound to localhost (the default) so the proxy is the only way in —
+`--allow-insecure-remote` is not needed for this setup, and anyone who
+can reach the Beanlens port directly would bypass the proxy, so don't
+expose it.
+
+To mount Beanlens on a sub-path of a shared origin (for example
+`https://example.com/beanlens/`), start it with `--prefix`:
+
+```bash
+uv run beanlens --prefix /beanlens path/to/your-ledger.beancount
+```
+
+The whole app — pages, assets, API, redirects — then lives under
+`/beanlens/*`, and nothing is served outside the prefix. The proxy must
+forward the path **unchanged** (no stripping): Beanlens expects to see
+the full prefixed path, the same contract as Fava's `--prefix`. With
+nginx, for example:
+
+```nginx
+# Bare /beanlens (no trailing slash) -> /beanlens/
+location = /beanlens {
+    return 307 /beanlens/;
+}
+
+location /beanlens/ {
+    # Authentication goes here: auth_basic, auth_request, an SSO
+    # module, or whatever your proxy provides. The proxy is the gate.
+    proxy_pass http://127.0.0.1:8765;  # no URI part: path forwarded as-is
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+Redirects Beanlens emits are path-only, so they stay correct behind a
+TLS-terminating proxy; sending `X-Forwarded-Proto`/`Host` as above is
+still good practice for logs and future absolute URLs. Without
+`--prefix`, Beanlens serves at the origin root exactly as before, which
+also works behind a proxy on its own subdomain.
+
 ## Architecture
 
 ```
