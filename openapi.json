@@ -1248,6 +1248,13 @@
             "type": "integer",
             "title": "Transaction Count"
           },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
           "first_date": {
             "anyOf": [
               {
@@ -1289,6 +1296,7 @@
           "config_file",
           "diagnostics_count",
           "transaction_count",
+          "tags",
           "first_date",
           "last_date",
           "today"

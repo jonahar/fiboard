@@ -26,6 +26,7 @@ class StatusModel(BaseModel):
     config_file: str | None
     diagnostics_count: int
     transaction_count: int
+    tags: list[str]
     first_date: str | None
     last_date: str | None
     today: str

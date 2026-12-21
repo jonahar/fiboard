@@ -377,6 +377,8 @@ export interface components {
             diagnostics_count: number;
             /** Transaction Count */
             transaction_count: number;
+            /** Tags */
+            tags: string[];
             /** First Date */
             first_date: string | null;
             /** Last Date */

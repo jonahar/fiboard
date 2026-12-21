@@ -249,6 +249,10 @@ class Snapshot:
         return list(currencies)
 
     @property
+    def tags(self) -> list[str]:
+        return sorted({tag for txn in self.transactions for tag in (txn.tags or set())})
+
+    @property
     def default_currency(self) -> str:
         if self.operating_currencies:
             return self.operating_currencies[0]

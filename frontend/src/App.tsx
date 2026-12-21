@@ -1113,16 +1113,22 @@ function HighlightedAccount({ account, positions }: { account: string; positions
   );
 }
 
-/** Account filter with Fava-style fuzzy autocomplete. */
-function AccountAutocomplete({
+/** Filter input with Fava-style fuzzy autocomplete (accounts, tags). */
+function FuzzyAutocomplete({
   value,
-  accounts,
+  items,
+  label,
+  placeholder,
+  widthClass,
   onChange,
   inputClass,
 }: {
   value: string;
-  accounts: string[];
-  onChange: (account: string | undefined) => void;
+  items: string[];
+  label: string;
+  placeholder: string;
+  widthClass: string;
+  onChange: (item: string | undefined) => void;
   inputClass: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -1130,7 +1136,7 @@ function AccountAutocomplete({
   const [highlight, setHighlight] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  const matches = open ? searchAccounts(accounts, text) : [];
+  const matches = open ? searchAccounts(items, text.replace(/^#/, "")) : [];
 
   useEffect(() => {
     if (!open) setText(value);
@@ -1142,9 +1148,9 @@ function AccountAutocomplete({
       ?.scrollIntoView({ block: "nearest" });
   }, [highlight, open]);
 
-  const select = (account: string) => {
-    onChange(account || undefined);
-    setText(account);
+  const select = (item: string) => {
+    onChange(item || undefined);
+    setText(item);
     setOpen(false);
     inputRef.current?.blur();
   };
@@ -1159,17 +1165,17 @@ function AccountAutocomplete({
       <input
         ref={inputRef}
         role="combobox"
-        aria-label="Account filter"
+        aria-label={`${label} filter`}
         aria-expanded={open}
-        aria-controls="account-listbox"
+        aria-controls={`${label}-listbox`}
         aria-activedescendant={
-          open && matches[highlight] ? `account-option-${highlight}` : undefined
+          open && matches[highlight] ? `${label}-option-${highlight}` : undefined
         }
         aria-autocomplete="list"
         autoComplete="off"
         spellCheck={false}
-        className={`${inputClass} w-72`}
-        placeholder="Account…"
+        className={`${inputClass} ${widthClass}`}
+        placeholder={placeholder}
         value={open ? text : value}
         onFocus={() => {
           setText(value);
@@ -1196,8 +1202,8 @@ function AccountAutocomplete({
           } else if (e.key === "Enter") {
             e.preventDefault();
             // A highlighted suggestion wins; otherwise apply the raw text
-            // as a prefix filter, as before.
-            select(matches[highlight]?.account ?? text.trim());
+            // as typed, as before.
+            select(matches[highlight]?.account ?? text.trim().replace(/^#/, ""));
           } else if (e.key === "Escape") {
             e.preventDefault();
             revert();
@@ -1208,18 +1214,18 @@ function AccountAutocomplete({
       {open && (
         <ul
           ref={listRef}
-          id="account-listbox"
+          id={`${label}-listbox`}
           role="listbox"
-          aria-label="Accounts"
+          aria-label={label}
           className="absolute left-0 top-full z-20 mt-1 max-h-72 w-96 max-w-[90vw] overflow-y-auto rounded-2xl bg-card p-1 shadow-lg ring-1 ring-line"
         >
           {matches.length === 0 ? (
-            <li className="px-3 py-1.5 text-sm text-muted">No matching accounts</li>
+            <li className="px-3 py-1.5 text-sm text-muted">No matches</li>
           ) : (
             matches.map((match, i) => (
               <li
                 key={match.account}
-                id={`account-option-${i}`}
+                id={`${label}-option-${i}`}
                 data-index={i}
                 role="option"
                 aria-selected={match.account === value}
@@ -1286,19 +1292,23 @@ function JournalPage() {
             if (e.key === "Enter") patch({ q: (e.target as HTMLInputElement).value || undefined });
           }}
         />
-        <AccountAutocomplete
+        <FuzzyAutocomplete
           value={search.account ?? ""}
-          accounts={(accounts.data?.accounts ?? []).map((a) => a.account)}
+          items={(accounts.data?.accounts ?? []).map((a) => a.account)}
+          label="Account"
+          placeholder="Account…"
+          widthClass="w-72"
           onChange={(account) => patch({ account })}
           inputClass={inputClass}
         />
-        <input
-          className={inputClass}
-          placeholder="Tag"
-          defaultValue={search.tag ?? ""}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") patch({ tag: (e.target as HTMLInputElement).value || undefined });
-          }}
+        <FuzzyAutocomplete
+          value={search.tag ?? ""}
+          items={status?.tags ?? []}
+          label="Tag"
+          placeholder="Tag…"
+          widthClass="w-44"
+          onChange={(tag) => patch({ tag })}
+          inputClass={inputClass}
         />
         <input
           type="date"
