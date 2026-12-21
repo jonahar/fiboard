@@ -431,11 +431,7 @@ export function Donut({
                 track(e);
               }}
               onMouseMove={track}
-            >
-              <title>
-                {`${row.label}: ${formatMoney(row.amount, currency)}${row.percent !== null ? ` (${Number(row.percent).toFixed(1)}%)` : ""}`}
-              </title>
-            </circle>
+            />
           ) : null,
         )}
         <text x="90" y="86" textAnchor="middle" fontSize="11" fill="#8a8178">
