@@ -386,6 +386,8 @@ export function Donut({
   currency: string;
   total: string | null;
 }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const positive = rows.map((r) => Math.max(0, Number(r.amount)));
   const sum = positive.reduce((a, b) => a + b, 0);
   const radius = 70;
@@ -398,10 +400,24 @@ export function Donut({
     return segment;
   });
   const hasNegative = rows.some((r) => Number(r.amount) < 0);
+  const hovered = hover !== null ? segments[hover] : null;
+  const track = (e: React.MouseEvent) => {
+    const rect = (e.currentTarget as Element)
+      .closest("[data-donut]")
+      ?.getBoundingClientRect();
+    if (rect) setPos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+  };
   return (
-    <div className="flex flex-wrap items-center gap-5">
+    <div
+      data-donut
+      className="relative flex flex-wrap items-center gap-5"
+      onMouseLeave={() => {
+        setHover(null);
+        setPos(null);
+      }}
+    >
       <svg viewBox="0 0 180 180" className="h-44 w-44 shrink-0" role="img" aria-label="Allocation">
-        {segments.map(({ row, fraction, start, color }) =>
+        {segments.map(({ row, fraction, start, color }, i) =>
           fraction > 0 ? (
             <circle
               key={row.label}
@@ -410,10 +426,17 @@ export function Donut({
               r={radius}
               fill="none"
               stroke={color}
-              strokeWidth="26"
+              strokeWidth={hover === i ? 32 : 26}
+              opacity={hover === null || hover === i ? 1 : 0.35}
               strokeDasharray={`${Math.max(0, fraction * circumference - 2)} ${circumference}`}
               strokeDashoffset={-start * circumference}
               transform="rotate(-90 90 90)"
+              className="cursor-pointer transition-all"
+              onMouseEnter={(e) => {
+                setHover(i);
+                track(e);
+              }}
+              onMouseMove={track}
             >
               <title>
                 {`${row.label}: ${formatMoney(row.amount, currency)}${row.percent !== null ? ` (${Number(row.percent).toFixed(1)}%)` : ""}`}
@@ -422,15 +445,29 @@ export function Donut({
           ) : null,
         )}
         <text x="90" y="86" textAnchor="middle" fontSize="11" fill="#8a8178">
-          Total
+          {hovered ? hovered.row.label : "Total"}
         </text>
         <text x="90" y="106" textAnchor="middle" fontSize="15" fontWeight="600" fill="#2e2a26">
-          {formatCompactMoney(Number(total ?? 0), currency)}
+          {hovered
+            ? hovered.row.percent !== null
+              ? `${Number(hovered.row.percent).toFixed(1)}%`
+              : formatCompactMoney(Number(hovered.row.amount), currency)
+            : formatCompactMoney(Number(total ?? 0), currency)}
         </text>
       </svg>
       <ul className="min-w-48 flex-1 space-y-1.5 text-sm">
-        {segments.map(({ row, color }) => (
-          <li key={row.label} className="flex items-baseline gap-2">
+        {segments.map(({ row, color }, i) => (
+          <li
+            key={row.label}
+            className={`flex cursor-pointer items-baseline gap-2 rounded px-1 ${
+              hover === i ? "bg-canvas font-medium" : ""
+            }`}
+            onMouseEnter={(e) => {
+              setHover(i);
+              track(e);
+            }}
+            onMouseMove={track}
+          >
             <span
               className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ background: color }}
@@ -445,6 +482,26 @@ export function Donut({
           </li>
         ))}
       </ul>
+      {hovered && pos && (
+        <div
+          className="pointer-events-none absolute z-10 rounded-lg bg-card px-3 py-2 text-xs shadow-lg ring-1 ring-line"
+          style={{ left: pos.x + 14, top: pos.y + 14 }}
+        >
+          <div className="tabular flex items-center gap-1.5">
+            <span
+              className="inline-block h-2 w-2 rounded-full"
+              style={{ background: hovered.color }}
+            />
+            <span className="font-medium">{hovered.row.label}</span>
+          </div>
+          <div className="tabular mt-0.5">
+            {formatMoney(hovered.row.amount, currency)}
+            {hovered.row.percent !== null
+              ? ` · ${Number(hovered.row.percent).toFixed(1)}% of total`
+              : ""}
+          </div>
+        </div>
+      )}
       {hasNegative && (
         <p className="w-full text-xs text-warn-ink">
           Negative groups are listed but not drawn as slices; consider
