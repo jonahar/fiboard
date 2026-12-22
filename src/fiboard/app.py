@@ -271,15 +271,27 @@ def create_app(service: LedgerService, prefix: str = "") -> FastAPI:
 
         def index_response() -> Response:
             index = static_dir / "index.html"
-            if not prefix:
-                return FileResponse(index, headers={"Cache-Control": "no-cache"})
-            # Tell the SPA its base path and point built asset URLs under
-            # the prefix; the bundle itself is prefix-agnostic.
             html = index.read_text(encoding="utf-8")
-            html = html.replace('="/assets/', f'="{prefix}/assets/')
-            html = html.replace('="/favicon.svg"', f'="{prefix}/favicon.svg"')
-            injection = f"<script>window.__FIBOARD_BASE__={json.dumps(prefix)};</script>"
-            html = html.replace("</head>", f"{injection}</head>", 1)
+            # Theme before first paint: no flash of the wrong theme.
+            # The toml theme (validated closed set) is the default; a
+            # stored picker choice in localStorage wins over it.
+            theme = service.config.settings.theme
+            html = html.replace("<html", f'<html data-theme="{theme}"', 1)
+            theme_script = (
+                "<script>try{var t=localStorage.getItem('fiboard-theme');"
+                "if(['calm','terminal','editorial'].includes(t))"
+                "document.documentElement.dataset.theme=t}catch(e){}</script>"
+            )
+            html = html.replace("<head>", f"<head>{theme_script}", 1)
+            if prefix:
+                # Tell the SPA its base path and point built asset URLs
+                # under the prefix; the bundle itself is prefix-agnostic.
+                html = html.replace('="/assets/', f'="{prefix}/assets/')
+                html = html.replace('="/favicon.svg"', f'="{prefix}/favicon.svg"')
+                injection = (
+                    f"<script>window.__FIBOARD_BASE__={json.dumps(prefix)};</script>"
+                )
+                html = html.replace("</head>", f"{injection}</head>", 1)
             return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
         @app.get(f"{prefix}/{{path:path}}", include_in_schema=False)

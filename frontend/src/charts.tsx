@@ -6,18 +6,11 @@ import { axisTickIndexes } from "./axis-ticks";
 import { donutPercents } from "./donut-percent";
 import { formatCompactMoney, formatMoney } from "./format";
 
-export const CHART_COLORS = [
-  "#4f7d6b", // accent sage
-  "#c08552", // sand/terracotta
-  "#6b8cae", // slate blue
-  "#a3b18a", // light sage
-  "#9d7ba8", // plum
-  "#d4a373", // ochre
-  "#5e8b7e", // teal
-  "#b0524a", // muted red
-  "#8a8178", // warm gray
-  "#7f9c96", // pale teal
-];
+// Palette lives in index.css as --chart-1..10 so themes can restyle it.
+export const CHART_COLORS = Array.from(
+  { length: 10 },
+  (_, i) => `var(--chart-${i + 1})`,
+);
 
 export interface ChartPoint {
   label: string;
@@ -83,7 +76,7 @@ function Axis({
             x2={W - PAD.right}
             y1={yFor(tick)}
             y2={yFor(tick)}
-            stroke="#ece5da"
+            stroke="var(--color-line)"
             strokeWidth="1"
           />
           <text
@@ -91,7 +84,7 @@ function Axis({
             y={yFor(tick) + 4}
             textAnchor="end"
             fontSize="11"
-            fill="#8a8178"
+            fill="var(--color-muted)"
           >
             {formatCompactMoney(tick, currency)}
           </text>
@@ -112,7 +105,7 @@ function Axis({
                   : "middle"
           }
           fontSize="11"
-          fill="#8a8178"
+          fill="var(--color-muted)"
         >
           {labels[i]}
         </text>
@@ -275,8 +268,8 @@ export function LineChart({
                     cx={xFor(i)}
                     cy={yFor(p.value)}
                     r="4"
-                    fill="#fdf3e0"
-                    stroke="#8a5a12"
+                    fill="var(--color-warn-bg)"
+                    stroke="var(--color-warn-ink)"
                     strokeWidth="1.5"
                   />
                 ) : null,
@@ -287,7 +280,7 @@ export function LineChart({
                   cy={yFor(s.points[hover].value as number)}
                   r="4.5"
                   fill={CHART_COLORS[si % CHART_COLORS.length]}
-                  stroke="#ffffff"
+                  stroke="var(--color-card)"
                   strokeWidth="1.5"
                 />
               )}
@@ -300,7 +293,7 @@ export function LineChart({
               x2={xFor(hover)}
               y1={PAD.top}
               y2={H - PAD.bottom}
-              stroke="#d8cfc0"
+              stroke="var(--color-sage)"
               strokeDasharray="3 3"
             />
           )}
@@ -415,7 +408,7 @@ export function GroupedBars({
               y={PAD.top}
               width={slot}
               height={H - PAD.top - PAD.bottom}
-              fill="#4f7d6b"
+              fill="var(--color-accent)"
               opacity="0.07"
             />
           )}
@@ -559,10 +552,10 @@ export function Donut({
             />
           ) : null,
         )}
-        <text x="90" y="86" textAnchor="middle" fontSize="11" fill="#8a8178">
+        <text x="90" y="86" textAnchor="middle" fontSize="11" fill="var(--color-muted)">
           {hovered ? hovered.row.label : "Total"}
         </text>
-        <text x="90" y="106" textAnchor="middle" fontSize="15" fontWeight="600" fill="#2e2a26">
+        <text x="90" y="106" textAnchor="middle" fontSize="15" fontWeight="600" fill="var(--color-ink)">
           {hovered
             ? hovered.percent !== null
               ? `${hovered.percent.toFixed(1)}%`

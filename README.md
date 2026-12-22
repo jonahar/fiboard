@@ -55,6 +55,9 @@ source of truth, and FiBoard never modifies it.
 - Fava-style reload: FiBoard watches your ledger files and shows a
   "Ledger changed — Refresh" button when they change. It never reloads
   under you.
+- Themable: three preset themes — `calm` (light, warm), `terminal`
+  (dark, monospace), and `editorial` (Swiss/print, red accent) —
+  picked from the sidebar, with `fiboard.toml` setting the default.
 
 **Isn't (yet):**
 
@@ -181,15 +184,23 @@ container argument:
 ## Configuration
 
 FiBoard reads an optional sidecar file, `fiboard.toml`, next to your main
-ledger file. If it doesn't exist, defaults apply. Three top-level
+ledger file. If it doesn't exist, defaults apply. Four top-level
 settings are supported, all optional, plus the dashboard widgets
 declared further below:
 
 ```toml
 default_page = "dashboard"   # dashboard | balance-sheet | income-statement | holdings | journal
+theme = "calm"               # calm | terminal | editorial
 show_zero_balance_accounts = false
 show_closed_accounts = false
 ```
+
+The theme is one of three presets: `calm` (light, warm sage — the
+default), `terminal` (dark, monospace, phosphor green), and
+`editorial` (white, hairlines, Swiss red accent). Individual colors
+can't be overridden. The `theme` key sets the default; each user can
+also pick a theme from the bottom of the sidebar, and that choice is
+remembered in their browser (localStorage) and wins over the default.
 
 Invalid config is reported as a diagnostic in the UI rather than silently
 ignored. `--config <path>` overrides discovery. Secrets never go in this

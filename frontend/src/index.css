@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* Preset themes: a closed set chosen in fiboard.toml (`theme = ...`),
+   injected as data-theme on <html> before first paint. Calm is the
+   default; terminal/editorial override the same tokens. Themes are
+   color/font/radius only — spacing/density is not tokenized. */
 @theme {
   --color-canvas: #faf7f2;
   --color-card: #ffffff;
@@ -17,6 +21,76 @@
   --color-negative: #b0524a;
   --radius-card: 18px;
   --font-sans: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --chart-1: #4f7d6b;
+  --chart-2: #c08552;
+  --chart-3: #6b8cae;
+  --chart-4: #a3b18a;
+  --chart-5: #9d7ba8;
+  --chart-6: #d4a373;
+  --chart-7: #5e8b7e;
+  --chart-8: #b0524a;
+  --chart-9: #8a8178;
+  --chart-10: #7f9c96;
+}
+
+/* Terminal: dark, pro/quant, phosphor green, monospace. */
+html[data-theme="terminal"] {
+  --color-canvas: #0a0f0d;
+  --color-card: #121a16;
+  --color-ink: #d7e8dc;
+  --color-muted: #7d9484;
+  --color-line: #223129;
+  --color-accent: #3ecf7a;
+  --color-accent-soft: #16301f;
+  --color-sage: #5f8570;
+  --color-warn-bg: #2a2110;
+  --color-warn-ink: #e8b54d;
+  --color-error-bg: #2c1414;
+  --color-error-ink: #f08a80;
+  --color-positive: #4ade80;
+  --color-negative: #f87171;
+  --radius-card: 6px;
+  --font-sans: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --chart-1: #3ecf7a;
+  --chart-2: #ffb454;
+  --chart-3: #4cc3ff;
+  --chart-4: #b8e62e;
+  --chart-5: #c792ea;
+  --chart-6: #ffd166;
+  --chart-7: #2ee6c8;
+  --chart-8: #f87171;
+  --chart-9: #8fae9d;
+  --chart-10: #6ee7b7;
+}
+
+/* Editorial: Swiss/print statement, hairlines, one red accent. */
+html[data-theme="editorial"] {
+  --color-canvas: #fcfcfa;
+  --color-card: #ffffff;
+  --color-ink: #111111;
+  --color-muted: #6b6b6b;
+  --color-line: #d9d9d9;
+  --color-accent: #d92323;
+  --color-accent-soft: #f7e8e8;
+  --color-sage: #8a8a8a;
+  --color-warn-bg: #f5ecd7;
+  --color-warn-ink: #7a5410;
+  --color-error-bg: #fbe9e9;
+  --color-error-ink: #a41616;
+  --color-positive: #1a7a3c;
+  --color-negative: #d92323;
+  --radius-card: 2px;
+  --font-sans: "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+  --chart-1: #111111;
+  --chart-2: #d92323;
+  --chart-3: #6b6b6b;
+  --chart-4: #b8b8b8;
+  --chart-5: #3a3a3a;
+  --chart-6: #8c6d4f;
+  --chart-7: #4a6741;
+  --chart-8: #e07a5f;
+  --chart-9: #999999;
+  --chart-10: #31517a;
 }
 
 body {
@@ -27,4 +101,9 @@ body {
 
 .tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* Monospace is wider: keep the wordmark inside the sidebar. */
+html[data-theme="terminal"] .brand-wordmark {
+  font-size: 29px;
 }

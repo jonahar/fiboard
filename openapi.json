@@ -1842,6 +1842,10 @@
             "type": "string",
             "title": "Default Page"
           },
+          "theme": {
+            "type": "string",
+            "title": "Theme"
+          },
           "show_zero_balance_accounts": {
             "type": "boolean",
             "title": "Show Zero Balance Accounts"
@@ -1854,6 +1858,7 @@
         "type": "object",
         "required": [
           "default_page",
+          "theme",
           "show_zero_balance_accounts",
           "show_closed_accounts"
         ],

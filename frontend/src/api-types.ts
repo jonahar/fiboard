@@ -544,6 +544,8 @@ export interface components {
         SettingsModel: {
             /** Default Page */
             default_page: string;
+            /** Theme */
+            theme: string;
             /** Show Zero Balance Accounts */
             show_zero_balance_accounts: boolean;
             /** Show Closed Accounts */

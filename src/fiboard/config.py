@@ -17,6 +17,9 @@ from typing import Any
 
 DEFAULT_PAGES = ("dashboard", "balance-sheet", "income-statement", "holdings", "journal")
 
+# Closed set of preset themes; no user color overrides.
+THEMES = ("calm", "terminal", "editorial")
+
 WIDGET_TYPES = ("allocation", "table", "top", "series", "bars")
 PERIODS = ("6m", "12m", "2y", "5y", "all")
 GRANULARITIES = ("monthly", "yearly")
@@ -55,12 +58,14 @@ _WIDGET_FIELDS = {
 @dataclass
 class Settings:
     default_page: str = "dashboard"
+    theme: str = "calm"
     show_zero_balance_accounts: bool = False
     show_closed_accounts: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "default_page": self.default_page,
+            "theme": self.theme,
             "show_zero_balance_accounts": self.show_zero_balance_accounts,
             "show_closed_accounts": self.show_closed_accounts,
         }
@@ -259,7 +264,13 @@ def load_config(ledger_path: Path, override: Path | None = None) -> ConfigResult
         result.errors.append(f"Could not parse {path.name}: {exc}")
         return result
 
-    known = {"default_page", "show_zero_balance_accounts", "show_closed_accounts", "dashboard"}
+    known = {
+        "default_page",
+        "theme",
+        "show_zero_balance_accounts",
+        "show_closed_accounts",
+        "dashboard",
+    }
     for key in sorted(set(raw) - known):
         result.errors.append(f"Unknown setting in {path.name}: {key!r} (ignored)")
 
@@ -270,6 +281,14 @@ def load_config(ledger_path: Path, override: Path | None = None) -> ConfigResult
         )
     else:
         result.settings.default_page = page
+
+    theme = raw.get("theme", result.settings.theme)
+    if theme not in THEMES:
+        result.errors.append(
+            f"theme must be one of {', '.join(THEMES)}; got {theme!r} (using default)"
+        )
+    else:
+        result.settings.theme = theme
 
     for key in ("show_zero_balance_accounts", "show_closed_accounts"):
         value = raw.get(key, getattr(result.settings, key))

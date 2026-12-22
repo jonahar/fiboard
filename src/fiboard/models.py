@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 class SettingsModel(BaseModel):
     default_page: str
+    theme: str
     show_zero_balance_accounts: bool
     show_closed_accounts: bool
 

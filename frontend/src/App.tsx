@@ -176,6 +176,89 @@ function IndexRedirect() {
   return <p className="py-16 text-center text-muted">Loading…</p>;
 }
 
+const THEMES = [
+  { id: "calm", label: "Calm" },
+  { id: "terminal", label: "Terminal" },
+  { id: "editorial", label: "Editorial" },
+] as const;
+type ThemeId = (typeof THEMES)[number]["id"];
+
+function currentTheme(): ThemeId {
+  const applied = document.documentElement.dataset.theme;
+  return THEMES.some((t) => t.id === applied) ? (applied as ThemeId) : "calm";
+}
+
+function ThemePicker({
+  theme,
+  onChange,
+}: {
+  theme: ThemeId;
+  onChange: (theme: ThemeId) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  const label = THEMES.find((t) => t.id === theme)?.label ?? "Calm";
+  return (
+    <div ref={rootRef} className="relative px-3 pt-2">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-muted transition hover:bg-accent-soft/60 hover:text-ink"
+      >
+        Theme: <span className="font-medium text-ink">{label}</span>
+        <span aria-hidden="true" className="text-[10px]">
+          {open ? "▾" : "▴"}
+        </span>
+      </button>
+      {open && (
+        <div
+          role="menu"
+          aria-label="Theme"
+          className="absolute bottom-full left-3 z-20 mb-1 w-40 rounded-2xl bg-card p-1 shadow-lg ring-1 ring-line"
+        >
+          {THEMES.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={option.id === theme}
+              onClick={() => {
+                onChange(option.id);
+                setOpen(false);
+              }}
+              className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition hover:bg-accent-soft/60 ${
+                option.id === theme ? "font-medium text-accent" : "text-ink"
+              }`}
+            >
+              {option.label}
+              {option.id === theme && <span aria-hidden="true">✓</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Shell() {
   const queryClient = useQueryClient();
   const statusQuery = useQuery({
@@ -189,6 +272,16 @@ function Shell() {
     onSuccess: () => void queryClient.invalidateQueries(),
   });
   const [navOpen, setNavOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemeId>(currentTheme);
+  const chooseTheme = (next: ThemeId) => {
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem("fiboard-theme", next);
+    } catch {
+      // Storage unavailable (private mode): theme still applies now.
+    }
+    setTheme(next);
+  };
 
   const nav = [
     { to: "/dashboard", label: "Dashboard" },
@@ -204,7 +297,7 @@ function Shell() {
       <div className="px-2">
         <div className="flex items-center gap-2.5">
           <img src={logoMark} alt="" className="h-12 w-12" />
-          <div className="text-[36px] font-semibold leading-none tracking-tight">FiBoard</div>
+          <div className="brand-wordmark text-[36px] font-semibold leading-none tracking-tight">FiBoard</div>
         </div>
         <div className="mt-1.5 whitespace-nowrap text-[13px] text-muted">
           Your Beancount dashboard
@@ -241,10 +334,9 @@ function Shell() {
           Diagnostics
           <DiagnosticsBadge />
         </Link>
-        <div className="px-3 pt-2 text-xs leading-relaxed text-muted">
+        <ThemePicker theme={theme} onChange={chooseTheme} />
+        <div className="px-5 pt-1 text-xs text-muted">
           {status ? `${status.transaction_count} transactions` : ""}
-          <br />
-          Read-only · snapshot {status?.snapshot_id ?? "—"}
         </div>
       </div>
     </div>
@@ -310,9 +402,6 @@ function Shell() {
             <main>
               <Outlet />
             </main>
-            <footer className="mt-12 text-center text-xs text-muted">
-              FiBoard never modifies your ledger
-            </footer>
           </div>
         </div>
       </div>

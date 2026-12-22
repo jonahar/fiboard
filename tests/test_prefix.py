@@ -123,5 +123,10 @@ def test_no_prefix_behavior_unchanged(static_dir):
     assert response.headers["location"] == "/dashboard"
     index = client.get("/dashboard")
     assert index.status_code == 200
-    assert index.text == INDEX_HTML  # served as-is, no injection
+    # Only the theme attribute + stored-theme script are injected;
+    # no base-path script.
+    assert '<html data-theme="calm" lang="en">' in index.text
+    assert "localStorage.getItem('fiboard-theme')" in index.text
+    assert "['calm','terminal','editorial']" in index.text
+    assert "__FIBOARD_BASE__" not in index.text
     assert client.get("/assets/index-test.js").status_code == 200

@@ -100,3 +100,54 @@ def test_root_redirects_to_configured_page(tmp_path):
     response = client.get("/", follow_redirects=False)
     assert response.status_code == 307
     assert response.headers["location"] == "/journal"
+
+
+def test_config_theme(tmp_path):
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text('option "operating_currency" "USD"\n')
+    assert load_config(ledger).settings.theme == "calm"
+
+    for theme in ("calm", "terminal", "editorial"):
+        (tmp_path / "fiboard.toml").write_text(f'theme = "{theme}"\n')
+        result = load_config(ledger)
+        assert result.errors == []
+        assert result.settings.theme == theme
+
+    (tmp_path / "fiboard.toml").write_text('theme = "neon"\n')
+    result = load_config(ledger)
+    assert result.settings.theme == "calm"
+    assert len(result.errors) == 1
+    assert "theme must be one of calm, terminal, editorial" in result.errors[0]
+
+
+def test_index_injects_theme(tmp_path, monkeypatch):
+    import fiboard.app as app_module
+
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text(
+        '<!doctype html>\n<html lang="en"><head>'
+        '<script src="/assets/index-test.js"></script></head>'
+        "<body></body></html>\n"
+    )
+    (tmp_path / "assets" / "index-test.js").write_text("// bundle")
+    monkeypatch.setattr(app_module, "STATIC_DIR", tmp_path)
+
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text('option "operating_currency" "USD"\n')
+    (tmp_path / "fiboard.toml").write_text('theme = "terminal"\n')
+
+    client = TestClient(create_app(LedgerService(ledger)))
+    assert client.get("/api/v1/status").json()["settings"]["theme"] == "terminal"
+    html = client.get("/dashboard").text
+    assert '<html data-theme="terminal" lang="en">' in html
+    # A stored picker choice wins over the toml default, before paint.
+    assert "localStorage.getItem('fiboard-theme')" in html
+    assert "['calm','terminal','editorial']" in html
+    assert "document.documentElement.dataset.theme=t" in html
+
+    # Theme injection composes with --prefix asset rewriting.
+    prefixed = TestClient(create_app(LedgerService(ledger), prefix="/fiboard"))
+    html = prefixed.get("/fiboard/dashboard").text
+    assert '<html data-theme="terminal" lang="en">' in html
+    assert 'src="/fiboard/assets/index-test.js"' in html
+    assert "window.__FIBOARD_BASE__" in html
