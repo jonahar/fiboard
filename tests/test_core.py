@@ -468,3 +468,125 @@ def test_same_date_duplicate_price_last_directive_wins(tmp_path):
     (row,) = report["rows"]
     assert Decimal(row["price"]) == Decimal(12)
     assert Decimal(row["market_value"]) == Decimal(120)
+
+
+def test_cross_rate_tie_prefers_freshest_legs(tmp_path):
+    # Two equally short paths ACME->EUR: via AAA priced in 2020 (rate 1)
+    # and via ZZZ priced in 2024 (rate 100). The fresh cross must win
+    # over the alphabetically earlier stale one.
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(
+        'option "operating_currency" "EUR"\n'
+        "2020-01-01 open Assets:Brokerage\n"
+        "2020-01-01 open Equity:Opening-Balances\n"
+        '2020-01-02 * "Buy"\n'
+        "  Assets:Brokerage  1 ACME {1.00 EUR}\n"
+        "  Equity:Opening-Balances\n"
+        "2020-06-01 price ACME 1.00 AAA\n"
+        "2020-06-01 price AAA 1.00 EUR\n"
+        "2024-06-01 price ACME 10.00 ZZZ\n"
+        "2024-06-01 price ZZZ 10.00 EUR\n"
+    )
+    snapshot = load_snapshot(ledger)
+    found = snapshot.prices.rate("ACME", "EUR", date(2024, 12, 31))
+    assert found is not None
+    rate, _oldest, path = found
+    assert path == ["ACME", "ZZZ", "EUR"]
+    assert rate == Decimal(100)
+
+
+def test_inverse_conversion_reported_as_info(tmp_path):
+    # Only EUR->USD is priced; converting USD cash to EUR uses the
+    # inverse, which is not direct and must be reported as info.
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(
+        'option "operating_currency" "EUR"\n'
+        "2024-01-01 open Assets:Cash USD\n"
+        "2024-01-01 open Equity:Opening-Balances\n"
+        '2024-01-02 * "Fund"\n'
+        "  Assets:Cash  100 USD\n"
+        "  Equity:Opening-Balances\n"
+        "2024-01-03 price EUR 1.25 USD\n"
+    )
+    report = balance_sheet(
+        load_snapshot(ledger), as_of=date(2024, 12, 31), mode="market",
+        currency="EUR", show_zero=False, show_closed=False,
+    )
+    assert Decimal(report["totals"]["assets"]) == Decimal(80)
+    (info,) = [w for w in report["warnings"] if w["severity"] == "info"]
+    assert "inverse" in info["message"]
+    assert not any(w["severity"] == "warning" for w in report["warnings"])
+
+
+def test_missing_price_warning_names_account(multi):
+    report = balance_sheet(
+        multi, as_of=date(2024, 2, 15), mode="market", currency="ILS",
+        show_zero=False, show_closed=False,
+    )
+    missing = [w for w in report["warnings"] if w["kind"] == "missing-price"]
+    assert missing
+    assert all(w["account"] for w in missing)
+    assert any("Assets:Investments:Brokerage" in w["message"] for w in missing)
+
+
+def test_balance_sheet_net_worth_total(minimal):
+    report = balance_sheet(
+        minimal, as_of=date(2024, 12, 31), mode="market", currency="USD",
+        show_zero=False, show_closed=False,
+    )
+    # Assets 13500 - liabilities 204.50, supplied decimal-exact.
+    assert Decimal(report["totals"]["net_worth"]) == Decimal("13295.5")
+    units = balance_sheet(
+        minimal, as_of=date(2024, 12, 31), mode="units", currency="USD",
+        show_zero=False, show_closed=False,
+    )
+    assert units["totals"]["net_worth"] is None
+
+
+def test_dec_str_exact_and_no_negative_zero():
+    from fiboard.core import dec_str
+
+    assert dec_str(Decimal("-0.00")) == "0"
+    assert dec_str(Decimal("0.000")) == "0"
+    big = Decimal("123456789012345678901234567890.123")
+    assert dec_str(big) == "123456789012345678901234567890.123"
+    assert dec_str(Decimal("1.500")) == "1.5"
+
+
+def test_round6_huge_value_does_not_crash():
+    from fiboard.core import _round6
+
+    assert _round6(Decimal("1E+30")) == "1000000000000000000000000000000"
+    assert _round6(Decimal("1.1234567")) == "1.123457"
+
+
+def test_cost_bearing_reduction_consumes_costless_balance():
+    # Symmetry with cost-less reductions: +10 cost-less then -10 at a
+    # cost nets to zero, not +10 / -10 standing side by side. (A valid
+    # Beancount ledger cannot book this; robustness for plugin entries.)
+    from fiboard.core import LotBook
+
+    book = LotBook()
+    book.add("Assets:X", "ACME", Decimal(10), on=date(2024, 1, 1))
+    book.add(
+        "Assets:X", "ACME", Decimal(-10),
+        cost_number=Decimal(5), cost_currency="USD", on=date(2024, 1, 2),
+    )
+    assert book.positions() == {}
+
+
+def test_cost_bearing_reduction_closes_matching_lot_before_cash():
+    # A specified-cost sale still closes its lot, leaving plain cash.
+    from fiboard.core import LotBook
+
+    book = LotBook()
+    book.add("Assets:X", "USD", Decimal(10), on=date(2024, 1, 1))
+    book.add(
+        "Assets:X", "USD", Decimal(10),
+        cost_number=Decimal("0.9"), cost_currency="EUR", on=date(2024, 1, 2),
+    )
+    book.add(
+        "Assets:X", "USD", Decimal(-10),
+        cost_number=Decimal("0.9"), cost_currency="EUR", on=date(2024, 1, 3),
+    )
+    assert book.positions() == {("Assets:X", "USD", None, None): Decimal(10)}

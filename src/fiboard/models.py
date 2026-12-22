@@ -52,6 +52,7 @@ class WarningModel(BaseModel):
     commodity: str
     target: str
     message: str
+    account: str | None = None
 
 
 class UnitAmountModel(BaseModel):
@@ -183,6 +184,7 @@ class NetWorthPointModel(BaseModel):
     label: str
     market: str
     book: str
+    gain: str | None
     incomplete: bool
 
 

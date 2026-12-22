@@ -228,7 +228,9 @@ def _grouped_values(
             continue
         if not _passes_filter(widget, snapshot, account, commodity, tag):
             continue
-        value = converter.value(Position(units, commodity, cost_number, cost_currency))
+        value = converter.value(
+            Position(units, commodity, cost_number, cost_currency), account
+        )
         if value is None:
             incomplete = True
             continue
@@ -350,7 +352,7 @@ def _series_widget(
         widget, snapshot, period=period, granularity=granularity, as_of=as_of
     )
     per_bucket: list[tuple[dict[str, Decimal], bool]] = []
-    warnings: dict[tuple[str, str, str], Any] = {}
+    warnings: dict[tuple[str, str, str, str], Any] = {}
     if widget.measure == "balance":
         book = _BalanceBook()
         txns = snapshot.transactions
@@ -409,7 +411,7 @@ def _flow_buckets(
     snapshot: Snapshot,
     buckets: list[Bucket],
     currency: str,
-    warnings: dict[tuple[str, str, str], Any],
+    warnings: dict[tuple[str, str, str, str], Any],
 ) -> list[tuple[dict[str, Decimal], bool]]:
     converters = [
         Converter(snapshot.prices, widget.conversion, currency, bucket.end)
@@ -438,7 +440,10 @@ def _flow_buckets(
             cost_number = posting.cost.number if posting.cost else None
             cost_currency = posting.cost.currency if posting.cost else None
             value = converters[index].value(
-                Position(posting.units.number, posting.units.currency, cost_number, cost_currency)
+                Position(
+                    posting.units.number, posting.units.currency, cost_number, cost_currency
+                ),
+                posting.account,
             )
             if value is None:
                 incomplete[index] = True
@@ -466,7 +471,7 @@ def _bars_widget(
     buckets = _widget_buckets(
         widget, snapshot, period=period, granularity=granularity, as_of=as_of
     )
-    warnings: dict[tuple[str, str, str], Any] = {}
+    warnings: dict[tuple[str, str, str, str], Any] = {}
     per_bucket = _flow_buckets(widget, snapshot, buckets, currency, warnings)
     totals: dict[str, Decimal] = defaultdict(Decimal)
     for grouped, _ in per_bucket:
@@ -563,12 +568,12 @@ def _net_worth(
     granularity: str,
     currency: str,
     as_of: date,
-) -> tuple[list[dict[str, Any]], dict[tuple[str, str, str], Any]]:
+) -> tuple[list[dict[str, Any]], dict[tuple[str, str, str, str], Any]]:
     """Net worth (Assets + Liabilities, signed) at each bucket end,
     market and book (cost), computed incrementally."""
     first = snapshot.transactions[0].date if snapshot.transactions else None
     buckets = make_buckets(period, granularity, as_of, first)
-    warnings: dict[tuple[str, str, str], Any] = {}
+    warnings: dict[tuple[str, str, str, str], Any] = {}
     book = _BalanceBook()
     txns = snapshot.transactions
     index = 0
@@ -589,12 +594,14 @@ def _net_worth(
         for mode in ("market", "cost"):
             converter = Converter(snapshot.prices, mode, currency, bucket.end)
             total = ZERO
-            for (_account, commodity, cost_number, cost_currency, _tag), units in (
+            for (account, commodity, cost_number, cost_currency, _tag), units in (
                 positions.items()
             ):
                 if units == 0:
                     continue
-                value = converter.value(Position(units, commodity, cost_number, cost_currency))
+                value = converter.value(
+                    Position(units, commodity, cost_number, cost_currency), account
+                )
                 if value is None:
                     incomplete = True
                 else:
@@ -607,6 +614,12 @@ def _net_worth(
                 "label": bucket.label,
                 "market": dec_str(totals["market"]),
                 "book": dec_str(totals["cost"]),
+                # Market excludes unpriced positions while book includes
+                # their cost, so the difference is meaningless (null)
+                # when the point is incomplete.
+                "gain": (
+                    None if incomplete else dec_str(totals["market"] - totals["cost"])
+                ),
                 "incomplete": incomplete,
             }
         )
@@ -620,12 +633,12 @@ def _income_expenses(
     granularity: str,
     currency: str,
     as_of: date,
-) -> tuple[list[dict[str, Any]], dict[tuple[str, str, str], Any]]:
+) -> tuple[list[dict[str, Any]], dict[tuple[str, str, str, str], Any]]:
     """Income vs expenses flow per bucket, converted at bucket-end
     rates (same convention as the income statement)."""
     first = snapshot.transactions[0].date if snapshot.transactions else None
     buckets = make_buckets(period, granularity, as_of, first)
-    warnings: dict[tuple[str, str, str], Any] = {}
+    warnings: dict[tuple[str, str, str, str], Any] = {}
     converters = [
         Converter(snapshot.prices, "market", currency, bucket.end) for bucket in buckets
     ]
@@ -646,7 +659,10 @@ def _income_expenses(
             cost_number = posting.cost.number if posting.cost else None
             cost_currency = posting.cost.currency if posting.cost else None
             value = converters[bucket_index].value(
-                Position(posting.units.number, posting.units.currency, cost_number, cost_currency)
+                Position(
+                    posting.units.number, posting.units.currency, cost_number, cost_currency
+                ),
+                posting.account,
             )
             if value is None:
                 flow_incomplete[bucket_index] = True

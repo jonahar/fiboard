@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { formatCompactMoney, formatMoney, formatPercent, formatUnits, localIsoDate } from "./format";
+import {
+  formatCompactMoney,
+  formatMoney,
+  formatPercent,
+  formatUnits,
+  localIsoDate,
+} from "./format";
 
 describe("formatMoney", () => {
   it("formats decimal strings with currency", () => {
@@ -7,6 +13,15 @@ describe("formatMoney", () => {
   });
   it("renders null as a dash", () => {
     expect(formatMoney(null, "USD")).toBe("—");
+  });
+  it("respects the currency's own fraction digits", () => {
+    expect(formatMoney("1.2", "JPY")).not.toContain(".");
+    expect(formatMoney("1.234", "KWD")).toContain("1.234");
+    expect(formatMoney("1.2", "USD")).toContain("1.20");
+  });
+  it("never shows negative zero", () => {
+    expect(formatMoney("-0.001", "USD")).not.toContain("-");
+    expect(formatMoney("-0", "USD")).not.toContain("-");
   });
 });
 
@@ -16,6 +31,10 @@ describe("formatPercent", () => {
     expect(formatPercent("-5")).toBe("-5.0%");
     expect(formatPercent(null)).toBe("—");
   });
+  it("never shows signed zero percent", () => {
+    expect(formatPercent("-0.04")).toBe("0.0%");
+    expect(formatPercent("0.04")).toBe("0.0%");
+  });
 });
 
 describe("formatCompactMoney", () => {
@@ -23,11 +42,17 @@ describe("formatCompactMoney", () => {
     expect(formatCompactMoney(1_200_000, "USD")).toContain("1.2M");
     expect(formatCompactMoney(340_000, "USD")).toContain("340K");
   });
+  it("never shows negative zero", () => {
+    expect(formatCompactMoney(-0.001, "USD")).not.toContain("-");
+  });
 });
 
 describe("formatUnits", () => {
   it("keeps commodity units readable", () => {
     expect(formatUnits("11", "ACME")).toBe("11 ACME");
+  });
+  it("keeps tiny unit amounts visible", () => {
+    expect(formatUnits("0.0000001", "ACME")).toBe("0.0000001 ACME");
   });
 });
 

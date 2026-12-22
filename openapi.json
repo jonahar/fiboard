@@ -1610,6 +1610,17 @@
             "type": "string",
             "title": "Book"
           },
+          "gain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain"
+          },
           "incomplete": {
             "type": "boolean",
             "title": "Incomplete"
@@ -1621,6 +1632,7 @@
           "label",
           "market",
           "book",
+          "gain",
           "incomplete"
         ],
         "title": "NetWorthPointModel"
@@ -2206,6 +2218,17 @@
           "message": {
             "type": "string",
             "title": "Message"
+          },
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
           }
         },
         "type": "object",

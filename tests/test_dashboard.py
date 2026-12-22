@@ -53,6 +53,8 @@ def test_overview_net_worth_market_vs_book(snap):
     assert Decimal(points[-1]["book"]) == Decimal("16620")
     assert Decimal(points[0]["market"]) == Decimal("12260")
     assert all(not p["incomplete"] for p in points)
+    # Gain is supplied decimal-exact: 16920 - 16620.
+    assert Decimal(points[-1]["gain"]) == Decimal("300")
 
 
 def test_overview_income_expenses_buckets(snap):
@@ -427,3 +429,32 @@ def test_income_expenses_yearly_excludes_before_period(tmp_path):
         ("2025-06-16", "222"),
         ("2026-01-01", "0"),
     ]
+
+
+def test_net_worth_gain_null_when_incomplete(tmp_path):
+    # Market excludes the unpriced position while book includes its
+    # cost; their difference would be a fake loss, so gain is null.
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Brokerage\n"
+        "2024-01-01 open Assets:Cash USD\n"
+        '2024-01-02 * "Buy"\n'
+        "  Assets:Brokerage  10 BBB {10.00 USD}\n"
+        "  Assets:Cash  400 USD\n"
+        "  Equity:Opening-Balances\n"
+        "2024-01-01 open Equity:Opening-Balances\n"
+    )
+    overview = dashboard(
+        load_snapshot(ledger),
+        [],
+        nw_period="all",
+        nw_granularity="monthly",
+        ie_period="all",
+        ie_granularity="monthly",
+        currency="USD",
+        as_of=date(2024, 1, 31),
+    )["overview"]
+    last = overview["net_worth"][-1]
+    assert last["incomplete"] is True
+    assert last["gain"] is None

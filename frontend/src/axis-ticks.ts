@@ -12,7 +12,8 @@ export function axisTickIndexes(
   const n = labels.length;
   if (n <= 2) return labels.map((_, i) => i);
   // ~5.6px per character at the axis font size (11px).
-  const maxLabelWidth = Math.max(...labels.map((label) => label.length)) * 5.6;
+  const maxLabelWidth =
+    labels.reduce((max, label) => Math.max(max, label.length), 0) * 5.6;
   const minSpacing = 1.5 * maxLabelWidth + 6;
   const perIndex = (xFor(n - 1) - xFor(0)) / (n - 1);
   let count = Math.min(n, 8);

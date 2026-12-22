@@ -2,19 +2,30 @@
  * number happens only here, for presentation, never for math that feeds
  * back into totals. */
 
+/** Drop a minus sign when the formatted value rounded to zero:
+ * "-$0.00" and "-0" are noise, not information. */
+function stripNegativeZero(text: string): string {
+  return /[1-9]/.test(text) ? text : text.replace("-", "");
+}
+
 export function formatMoney(amount: string | null | undefined, currency: string | null): string {
   if (amount === null || amount === undefined) return "—";
   const value = Number(amount);
   if (!Number.isFinite(value)) return amount;
   try {
-    return new Intl.NumberFormat(undefined, {
-      style: "currency",
-      currency: currency ?? "USD",
-      currencyDisplay: "narrowSymbol",
-      maximumFractionDigits: 2,
-    }).format(value);
+    // No fraction-digit override: the currency's own digits apply
+    // (JPY 0, USD/ILS 2, KWD 3).
+    return stripNegativeZero(
+      new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: currency ?? "USD",
+        currencyDisplay: "narrowSymbol",
+      }).format(value),
+    );
   } catch {
-    return `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${currency ?? ""}`.trim();
+    return stripNegativeZero(
+      `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${currency ?? ""}`.trim(),
+    );
   }
 }
 
@@ -23,15 +34,17 @@ export function formatMoney(amount: string | null | undefined, currency: string 
  * so axis labels are identical across environments. */
 export function formatCompactMoney(amount: number, currency: string | null): string {
   try {
-    return new Intl.NumberFormat(undefined, {
-      style: "currency",
-      currency: currency ?? "USD",
-      currencyDisplay: "narrowSymbol",
-      notation: "compact",
-      maximumFractionDigits: 1,
-    })
-      .format(amount)
-      .replace(/\.0(?=[A-Za-z])/, "");
+    return stripNegativeZero(
+      new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: currency ?? "USD",
+        currencyDisplay: "narrowSymbol",
+        notation: "compact",
+        maximumFractionDigits: 1,
+      })
+        .format(amount)
+        .replace(/\.0(?=[A-Za-z])/, ""),
+    );
   } catch {
     return `${amount.toLocaleString(undefined, { notation: "compact" })} ${currency ?? ""}`.trim();
   }
@@ -40,7 +53,7 @@ export function formatCompactMoney(amount: number, currency: string | null): str
 export function formatUnits(amount: string, commodity: string): string {
   const value = Number(amount);
   const text = Number.isFinite(value)
-    ? value.toLocaleString(undefined, { maximumFractionDigits: 6 })
+    ? stripNegativeZero(value.toLocaleString(undefined, { maximumFractionDigits: 12 }))
     : amount;
   return `${text} ${commodity}`;
 }
@@ -49,7 +62,9 @@ export function formatPercent(amount: string | null | undefined): string {
   if (amount === null || amount === undefined) return "—";
   const value = Number(amount);
   if (!Number.isFinite(value)) return amount;
-  return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
+  const rounded = value.toFixed(1);
+  if (rounded === "0.0" || rounded === "-0.0") return "0.0%";
+  return `${value > 0 ? "+" : ""}${rounded}%`;
 }
 
 /** ISO date (YYYY-MM-DD) in local time. toISOString() is UTC, which

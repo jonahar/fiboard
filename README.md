@@ -37,8 +37,10 @@ source of truth, and FiBoard never modifies it.
   currency are always visible, amounts are decimal-exact end to end, and
   missing prices are surfaced as warnings — never silently
   absorbed into a total (unconvertible positions show as residuals next
-  to the total). Conversion resolves cross-rates through intermediate
-  currencies when no direct price exists. Warnings live on a dedicated
+  to the total). Conversion resolves inverse and cross-rates through
+  intermediate currencies when no direct price exists (shortest path,
+  freshest legs on ties) and reports non-direct paths as information.
+  Warnings live on a dedicated
   diagnostics page (badged in the sidebar) instead of cluttering every
   report.
 - Honest about degraded loads: if a ledger plugin can't be imported, it is

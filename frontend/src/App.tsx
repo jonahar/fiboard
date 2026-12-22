@@ -383,7 +383,7 @@ function DiagnosticsBadge() {
 
 const WARNING_KIND_LABELS: Record<string, string> = {
   "missing-price": "Missing prices",
-  "cross-rate": "Cross rates",
+  "cross-rate": "Cross / inverse rates",
 };
 
 function DiagnosticsPage() {
@@ -894,10 +894,8 @@ function BalanceSheetPage() {
   });
   const data = query.data;
   const totals = (data?.totals ?? {}) as Record<string, string | boolean | null>;
-  const netWorth =
-    typeof totals.assets === "string" && typeof totals.liabilities === "string"
-      ? String(Number(totals.assets) - Number(totals.liabilities))
-      : null;
+  // Supplied by the backend as a decimal string; no float math here.
+  const netWorth = typeof totals.net_worth === "string" ? totals.net_worth : null;
   return (
     <>
       <h1 className="mb-4 text-xl font-semibold">Balance Sheet</h1>
@@ -1965,12 +1963,9 @@ function DashboardPage() {
   const inputClass =
     "rounded-full bg-card px-3 py-1.5 text-sm ring-1 ring-line outline-none focus:ring-accent";
   const lastPoint = data?.overview.net_worth[data.overview.net_worth.length - 1];
-  // Market excludes unpriced positions while book includes their cost,
-  // so the difference is meaningless when the point is incomplete.
-  const gain =
-    lastPoint !== undefined && !lastPoint.incomplete
-      ? String(Number(lastPoint.market) - Number(lastPoint.book))
-      : null;
+  // Backend-supplied decimal string; null when the point is incomplete
+  // (market excludes unpriced positions, book includes their cost).
+  const gain = lastPoint?.gain ?? null;
 
   return (
     <>

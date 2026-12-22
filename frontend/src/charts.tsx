@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { axisTickIndexes } from "./axis-ticks";
+import { donutPercents } from "./donut-percent";
 import { formatCompactMoney, formatMoney } from "./format";
 
 export const CHART_COLORS = [
@@ -37,8 +38,10 @@ const H = 260;
 const PAD = { top: 12, right: 16, bottom: 28, left: 64 };
 
 function scale(values: number[], includeZero: boolean): { min: number; max: number } {
-  let min = Math.min(...values);
-  let max = Math.max(...values);
+  // Reduce, not Math.min(...values): spreading a very long series
+  // (130k+ price points) overflows the call stack.
+  let min = values.reduce((a, b) => Math.min(a, b), Infinity);
+  let max = values.reduce((a, b) => Math.max(a, b), -Infinity);
   if (includeZero) {
     min = Math.min(min, 0);
     max = Math.max(max, 0);
@@ -157,14 +160,17 @@ function Legend({
 
 function useHiddenSeries(labels: string[]) {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
+  // Intersect with current labels: after a data change, stale hidden
+  // labels must not count toward the guard or strand every series.
+  const effective = new Set(labels.filter((label) => hidden.has(label)));
   const toggle = (label: string) =>
     setHidden((prev) => {
-      const next = new Set(prev);
+      const next = new Set(labels.filter((l) => prev.has(l)));
       if (next.has(label)) next.delete(label);
       else if (labels.length - next.size > 1) next.add(label);
       return next;
     });
-  return { hidden, toggle };
+  return { hidden: effective, toggle };
 }
 
 /** Contiguous runs of non-null points, with their x indexes. */
@@ -200,7 +206,14 @@ export function LineChart({
     s.points.flatMap((p) => (p.value === null ? [] : [p.value])),
   );
   if (labels.length === 0 || values.length === 0) {
-    return <p className="py-8 text-center text-sm text-muted">No data in this period.</p>;
+    // Keep the legend so a chart whose series are all hidden (after a
+    // data change) can be unhidden instead of stranding the user.
+    return (
+      <div>
+        <Legend labels={series.map((s) => s.label)} hidden={hidden} onToggle={toggle} />
+        <p className="py-8 text-center text-sm text-muted">No data in this period.</p>
+      </div>
+    );
   }
   const { min, max } = scale(values, false);
   const innerW = W - PAD.left - PAD.right;
@@ -350,7 +363,12 @@ export function GroupedBars({
     b.values.filter((v) => !hidden.has(v.label)).map((v) => v.value),
   );
   if (buckets.length === 0 || values.length === 0) {
-    return <p className="py-8 text-center text-sm text-muted">No data in this period.</p>;
+    return (
+      <div>
+        <Legend labels={labels} hidden={hidden} onToggle={toggle} />
+        <p className="py-8 text-center text-sm text-muted">No data in this period.</p>
+      </div>
+    );
   }
   const { min, max } = scale(values, true);
   const innerW = W - PAD.left - PAD.right;
@@ -487,9 +505,16 @@ export function Donut({
   const radius = 70;
   const circumference = 2 * Math.PI * radius;
   let offset = 0;
+  const percents = donutPercents(rows);
   const segments = rows.map((row, i) => {
     const fraction = sum > 0 ? positive[i] / sum : 0;
-    const segment = { row, fraction, start: offset, color: CHART_COLORS[i % CHART_COLORS.length] };
+    const segment = {
+      row,
+      percent: percents[i],
+      fraction,
+      start: offset,
+      color: CHART_COLORS[i % CHART_COLORS.length],
+    };
     offset += fraction;
     return segment;
   });
@@ -539,14 +564,14 @@ export function Donut({
         </text>
         <text x="90" y="106" textAnchor="middle" fontSize="15" fontWeight="600" fill="#2e2a26">
           {hovered
-            ? hovered.row.percent !== null
-              ? `${Number(hovered.row.percent).toFixed(1)}%`
+            ? hovered.percent !== null
+              ? `${hovered.percent.toFixed(1)}%`
               : formatCompactMoney(Number(hovered.row.amount), currency)
             : formatCompactMoney(Number(total ?? 0), currency)}
         </text>
       </svg>
       <ul className="grid w-full gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
-        {segments.map(({ row, color }, i) => (
+        {segments.map(({ row, percent, color }, i) => (
           <li
             key={row.label}
             className={`flex cursor-pointer items-baseline gap-2 rounded px-1 ${
@@ -567,7 +592,7 @@ export function Donut({
             </span>
             <span className="tabular">{formatMoney(row.amount, currency)}</span>
             <span className="tabular w-14 text-right text-muted">
-              {row.percent !== null ? `${Number(row.percent).toFixed(1)}%` : "—"}
+              {percent !== null ? `${percent.toFixed(1)}%` : "—"}
             </span>
           </li>
         ))}
@@ -586,16 +611,19 @@ export function Donut({
           </div>
           <div className="tabular mt-0.5">
             {formatMoney(hovered.row.amount, currency)}
-            {hovered.row.percent !== null
-              ? ` · ${Number(hovered.row.percent).toFixed(1)}% of total`
+            {hovered.percent !== null
+              ? ` · ${hovered.percent.toFixed(1)}% of ${
+                  hasNegative ? "positive groups" : "total"
+                }`
               : ""}
           </div>
         </div>
       )}
       {hasNegative && (
         <p className="w-full text-xs text-warn-ink">
-          Negative groups are listed but not drawn as slices; consider
-          value = "absolute" for this widget.
+          Negative groups are listed but not drawn as slices; percents
+          are shares of the positive groups. Consider value = "absolute"
+          for this widget.
         </p>
       )}
     </div>

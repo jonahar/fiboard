@@ -486,6 +486,8 @@ export interface components {
             market: string;
             /** Book */
             book: string;
+            /** Gain */
+            gain: string | null;
             /** Incomplete */
             incomplete: boolean;
         };
@@ -659,6 +661,8 @@ export interface components {
             target: string;
             /** Message */
             message: string;
+            /** Account */
+            account?: string | null;
         };
         /** WidgetBucketModel */
         WidgetBucketModel: {

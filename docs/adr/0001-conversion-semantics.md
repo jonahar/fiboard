@@ -24,7 +24,8 @@ apart. If a case is not covered here, FiBoard must fail loudly
   separate cost-less position next to the lot it closed, which would
   otherwise show as a phantom holding and keep its cost basis in
   cost-mode totals forever. Reductions that do specify a cost consume
-  the matching lot first. Flow accounts (Income/Expenses/Equity) are
+  the matching lot first, then any cost-less balance of the commodity,
+  then other lots FIFO. Flow accounts (Income/Expenses/Equity) are
   never lot-matched.
 - Signed convention follows Beancount postings: debits positive, credits
   negative. Reports present liability/equity/income magnitudes as
@@ -64,9 +65,13 @@ The API still honors an explicit non-operating target in a URL.
   (no look-ahead).
 - If no direct C→X price exists, FiBoard searches the price graph:
   inverse rates (X→C) and cross rates through intermediate currencies
-  (e.g. ACME→USD→EUR), using each leg's latest price ≤ D. The path used
+  (e.g. ACME→USD→EUR), using each leg's latest price ≤ D. The shortest
+  path wins; ties go to the path whose oldest leg is newest (a fresh
+  cross beats a stale one), then alphabetical path order. A direct
+  price is preferred over the inverse for the same leg. The path used
   is reported as information (not a warning) on the diagnostics page
-  when it is not direct: cross-rates are normal, intended conversion.
+  when it is not direct — inverse conversions included: cross-rates
+  are normal, intended conversion.
 - **Missing price:** the position cannot be valued. It is excluded from
   the numeric total, the total is flagged `incomplete: true`, and a
   warning names the commodity, account, and valuation date. The

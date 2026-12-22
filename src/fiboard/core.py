@@ -8,13 +8,14 @@ docs/adr/0001-conversion-semantics.md.
 from __future__ import annotations
 
 import hashlib
+import heapq
 import os
 import re
 import sys
-from collections import defaultdict, deque
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
+from decimal import Context, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,12 @@ ZERO = Decimal(0)
 
 def dec_str(value: Decimal) -> str:
     """Decimal to plain string, no exponent, no trailing-zero noise beyond scale."""
-    return format(value.normalize(), "f")
+    if value == 0:
+        return "0"
+    # normalize() under the default context rounds past 28 significant
+    # digits; widen it so serialization stays exact at any magnitude.
+    context = Context(prec=max(28, len(value.as_tuple().digits) + 2))
+    return format(value.normalize(context), "f")
 
 
 @dataclass
@@ -80,6 +86,10 @@ class PriceBook:
             # Stable sort by date only: same-date directives keep load
             # order, so the last one wins (a correction), not the max.
             series.sort(key=lambda point: point[0])
+        self._neighbors: dict[str, set[str]] = defaultdict(set)
+        for base, quote in self._prices:
+            self._neighbors[base].add(quote)
+            self._neighbors[quote].add(base)
         self._cache: dict[tuple[str, str, date], tuple[Decimal, date, list[str]] | None] = {}
 
     def _direct(self, base: str, quote: str, on: date) -> tuple[Decimal, date] | None:
@@ -101,24 +111,39 @@ class PriceBook:
     def rate(
         self, base: str, quote: str, on: date
     ) -> tuple[Decimal, date, list[str]] | None:
-        """Units of `quote` per 1 `base` as of `on`, oldest leg date, path."""
+        """Units of `quote` per 1 `base` as of `on`, oldest leg date, path.
+
+        Shortest path wins; ties go to the path whose oldest leg is
+        newest (a fresh cross beats a stale one), then alphabetical
+        path order for determinism. A direct price is preferred over
+        the inverse for the same leg.
+        """
         if base == quote:
             return Decimal(1), on, [base]
         key = (base, quote, on)
         if key in self._cache:
             return self._cache[key]
-        # BFS over currency graph; edges are direct or inverse prices.
-        queue: deque[tuple[str, Decimal, date, list[str]]] = deque()
-        queue.append((base, Decimal(1), on, [base]))
-        seen = {base}
+        # Dijkstra over (path length, -oldest leg date, path): the
+        # first time `quote` is popped, its path is optimal. The
+        # graph is commodities, not postings, and results are cached
+        # per (base, quote, date), so this stays cheap.
+        heap: list[tuple[int, int, tuple[str, ...], Decimal, date]] = [
+            (0, -on.toordinal(), (base,), Decimal(1), on)
+        ]
+        best: dict[str, tuple[int, int, tuple[str, ...]]] = {
+            base: (0, -on.toordinal(), (base,))
+        }
         result: tuple[Decimal, date, list[str]] | None = None
-        while queue and result is None:
-            current, acc, oldest, path = queue.popleft()
-            neighbors = {q for (b, q) in self._prices if b == current} | {
-                b for (b, q) in self._prices if q == current
-            }
-            for nxt in sorted(neighbors):
-                if nxt in seen:
+        while heap:
+            length, _neg_oldest, path, acc, oldest = heapq.heappop(heap)
+            current = path[-1]
+            if best.get(current) != (length, -oldest.toordinal(), path):
+                continue  # stale heap entry, superseded by a better path
+            if current == quote:
+                result = (acc, oldest, list(path))
+                break
+            for nxt in sorted(self._neighbors.get(current, ())):
+                if nxt in path:
                     continue
                 direct = self._direct(current, nxt, on)
                 if direct is not None:
@@ -129,14 +154,14 @@ class PriceBook:
                         # No inverse of a zero price.
                         continue
                     leg_rate, leg_date = Decimal(1) / inverse[0], inverse[1]
-                new_acc = acc * leg_rate
                 new_oldest = min(oldest, leg_date)
-                new_path = path + [nxt]
-                if nxt == quote:
-                    result = (new_acc, new_oldest, new_path)
-                    break
-                seen.add(nxt)
-                queue.append((nxt, new_acc, new_oldest, new_path))
+                new_path = path + (nxt,)
+                priority = (length + 1, -new_oldest.toordinal(), new_path)
+                if nxt not in best or priority < best[nxt]:
+                    best[nxt] = priority
+                    heapq.heappush(
+                        heap, (*priority, acc * leg_rate, new_oldest)
+                    )
         self._cache[key] = result
         return result
 
@@ -147,6 +172,7 @@ class ConversionWarning:
     commodity: str
     target: str
     message: str
+    account: str | None = None
 
     @property
     def severity(self) -> str:
@@ -161,6 +187,7 @@ class ConversionWarning:
             "commodity": self.commodity,
             "target": self.target,
             "message": self.message,
+            "account": self.account,
         }
 
 
@@ -170,25 +197,31 @@ class Converter:
         self.mode = mode  # "market" | "cost" | "units"
         self.target = target
         self.on = on
-        self.warnings: dict[tuple[str, str, str], ConversionWarning] = {}
+        # Keyed by (kind, commodity, target, account): missing-price
+        # warnings are per account (the ADR requires naming it), while
+        # cross/inverse info carries no account and dedups per pair.
+        self.warnings: dict[tuple[str, str, str, str], ConversionWarning] = {}
 
     def _warn(self, warning: ConversionWarning) -> None:
-        self.warnings.setdefault((warning.kind, warning.commodity, warning.target), warning)
+        key = (warning.kind, warning.commodity, warning.target, warning.account or "")
+        self.warnings.setdefault(key, warning)
 
     def _convert_amount(
-        self, amount: Decimal, currency: str
+        self, amount: Decimal, currency: str, account: str | None = None
     ) -> Decimal | None:
         if currency == self.target:
             return amount
         found = self.prices.rate(currency, self.target, self.on)
         if found is None:
+            where = f" in {account}" if account else ""
             self._warn(
                 ConversionWarning(
                     "missing-price",
                     currency,
                     self.target,
-                    f"No price for {currency} in {self.target} on or before {self.on}; "
-                    "affected amounts are excluded from totals.",
+                    f"No price for {currency} in {self.target} on or before {self.on}"
+                    f"{where}; affected amounts are excluded from totals.",
+                    account=account,
                 )
             )
             return None
@@ -202,19 +235,33 @@ class Converter:
                     f"{currency} converted to {self.target} via {' → '.join(path)}.",
                 )
             )
+        elif self.prices._direct(currency, self.target, self.on) is None:
+            # Single leg, but only the inverse price exists: still not
+            # direct, so the ADR wants it reported as information.
+            self._warn(
+                ConversionWarning(
+                    "cross-rate",
+                    currency,
+                    self.target,
+                    f"{currency} converted to {self.target} via the inverse "
+                    f"of the {self.target} price in {currency}.",
+                )
+            )
         return amount * rate
 
-    def value(self, position: Position) -> Decimal | None:
+    def value(
+        self, position: Position, account: str | None = None
+    ) -> Decimal | None:
         """Converted value, or None if unvaluable / units mode."""
         if self.mode == "units":
             return None
         if self.mode == "cost" and position.cost_number is not None:
             base = position.units * position.cost_number
-            return self._convert_amount(base, position.cost_currency or self.target)
+            return self._convert_amount(
+                base, position.cost_currency or self.target, account
+            )
         # market mode, or cost mode without cost basis: face/market value
-        if self.mode == "cost":
-            return self._convert_amount(position.units, position.commodity)
-        return self._convert_amount(position.units, position.commodity)
+        return self._convert_amount(position.units, position.commodity, account)
 
 
 @dataclass
@@ -399,7 +446,8 @@ class LotBook:
     (FIFO), after spending any cost-less balance of the same commodity
     (plain cash in the account is spent before cost lots of that
     currency). Reductions that do specify a cost consume the matching
-    lot first, then other lots FIFO; any excess becomes a negative lot
+    lot first, then any cost-less balance, then other lots FIFO; any
+    excess becomes a negative lot
     at the specified cost (a short). Augmentations symmetrically close
     negative lots / cost-less shorts before opening a new lot.
     """
@@ -416,13 +464,22 @@ class LotBook:
         *,
         sign: int,
         match: tuple[Decimal, str | None, date | None] | None = None,
+        only_match: bool = False,
     ) -> Decimal:
         """Reduce lots whose units have ``sign`` toward zero by up to
         ``amount`` (positive), oldest first. With ``match``, lots at that
-        cost are consumed before the rest. Returns the unconsumed rest."""
+        cost are consumed before the rest (only those, with
+        ``only_match``). Returns the unconsumed rest."""
         lots = [lot for lot in self._lots[book_key] if lot.units * sign > 0]
         if match is not None:
             cost_number, cost_currency, lot_date = match
+            if only_match:
+                lots = [
+                    lot
+                    for lot in lots
+                    if lot.cost_number == cost_number
+                    and lot.cost_currency == cost_currency
+                ]
             lots.sort(
                 key=lambda lot: (
                     not (
@@ -513,12 +570,24 @@ class LotBook:
                     book_key, remaining, cost_number, cost_currency, effective_date
                 )
         else:
+            # A specified-cost reduction closes its matching lot first;
+            # then any cost-less balance of the commodity (symmetry with
+            # cost-less reductions, so +10 cost-less then -10 {cost}
+            # nets to zero instead of leaving both sides standing);
+            # then other lots FIFO; excess is a short at the cost.
             remaining = self._consume(
                 book_key,
                 -units,
                 sign=1,
                 match=(cost_number, cost_currency, lot_date),
+                only_match=True,
             )
+            if remaining > 0:
+                take = min(max(self._costless[book_key], ZERO), remaining)
+                self._costless[book_key] -= take
+                remaining -= take
+            if remaining > 0:
+                remaining = self._consume(book_key, remaining, sign=1)
             if remaining > 0:
                 self._add_lot(
                     book_key, -remaining, cost_number, cost_currency, effective_date
@@ -640,7 +709,7 @@ def build_tree(
         residuals: dict[str, Decimal] = defaultdict(Decimal)
         for position in node.positions:
             units_totals[position.commodity] += position.units
-            value = converter.value(position)
+            value = converter.value(position, node.account)
             if converter.mode != "units":
                 if value is None:
                     incomplete = True
@@ -729,11 +798,13 @@ def _signed_total(
         return None, False
     total = ZERO
     incomplete = False
-    for positions in by_account.values():
+    for account, positions in by_account.items():
         for (commodity, cost_number, cost_currency), units in positions.items():
             if units == 0:
                 continue
-            value = converter.value(Position(units, commodity, cost_number, cost_currency))
+            value = converter.value(
+                Position(units, commodity, cost_number, cost_currency), account
+            )
             if value is None:
                 incomplete = True
             else:
@@ -779,6 +850,11 @@ def balance_sheet(
     equity = signed.get("Equity")
     net_income = -income_signed if income_signed is not None else None
     totals = {
+        "net_worth": (
+            dec_str(assets + liabilities)
+            if assets is not None and liabilities is not None
+            else None
+        ),
         "assets": dec_str(assets) if assets is not None else None,
         "liabilities": dec_str(-liabilities) if liabilities is not None else None,
         "equity": dec_str(-equity) if equity is not None else None,
@@ -855,13 +931,20 @@ def income_statement(
 def _round6(value: Decimal) -> str:
     """Per-unit amounts (average cost, price): 6dp is plenty, exact totals
     are computed from unrounded values."""
-    return dec_str(value.quantize(Decimal("0.000001")))
+    try:
+        return dec_str(value.quantize(Decimal("0.000001")))
+    except InvalidOperation:
+        # Absurd magnitude: quantize overflows the decimal context.
+        # Degrade to the exact value instead of failing the report.
+        return dec_str(value)
 
 
-def _converted_total(lots: list[Position], converter: Converter) -> Decimal | None:
+def _converted_total(
+    lots: list[Position], converter: Converter, account: str | None = None
+) -> Decimal | None:
     total = ZERO
     for lot in lots:
-        value = converter.value(lot)
+        value = converter.value(lot, account)
         if value is None:
             return None
         total += value
@@ -906,8 +989,8 @@ def holdings(snapshot: Snapshot, *, as_of: date, currency: str) -> dict[str, Any
             (lot.units * (lot.cost_number or ZERO) for lot in lots), ZERO
         )
 
-        cost_basis = _converted_total(lots, cost_converter)
-        market_value = _converted_total(lots, market_converter)
+        cost_basis = _converted_total(lots, cost_converter, account)
+        market_value = _converted_total(lots, market_converter, account)
         gain = (
             market_value - cost_basis
             if market_value is not None and cost_basis is not None
