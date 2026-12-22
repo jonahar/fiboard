@@ -2,6 +2,7 @@
  * Values arrive as numbers parsed from decimal strings, for display only. */
 
 import { useState } from "react";
+import { axisTickIndexes } from "./axis-ticks";
 import { formatCompactMoney, formatMoney } from "./format";
 
 export const CHART_COLORS = [
@@ -69,7 +70,7 @@ function Axis({
 }) {
   const yFor = (value: number) =>
     PAD.top + ((max - value) / (max - min)) * (H - PAD.top - PAD.bottom);
-  const every = Math.max(1, Math.ceil(labels.length / 8));
+  const tickIndexes = axisTickIndexes(labels, xFor);
   return (
     <g>
       {yTicks(min, max).map((tick, i) => (
@@ -93,20 +94,26 @@ function Axis({
           </text>
         </g>
       ))}
-      {labels.map((label, i) =>
-        i % every === 0 || i === labels.length - 1 ? (
-          <text
-            key={i}
-            x={xFor(i)}
-            y={H - 8}
-            textAnchor={i === 0 ? "start" : i === labels.length - 1 ? "end" : "middle"}
-            fontSize="11"
-            fill="#8a8178"
-          >
-            {label}
-          </text>
-        ) : null,
-      )}
+      {tickIndexes.map((i) => (
+        <text
+          key={i}
+          x={xFor(i)}
+          y={H - 8}
+          textAnchor={
+            labels.length === 1
+              ? "middle"
+              : i === 0
+                ? "start"
+                : i === labels.length - 1
+                  ? "end"
+                  : "middle"
+          }
+          fontSize="11"
+          fill="#8a8178"
+        >
+          {labels[i]}
+        </text>
+      ))}
     </g>
   );
 }
