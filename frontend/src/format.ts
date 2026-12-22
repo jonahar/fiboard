@@ -18,7 +18,9 @@ export function formatMoney(amount: string | null | undefined, currency: string 
   }
 }
 
-/** Compact money for chart axes, e.g. $1.2M, ₪340K. */
+/** Compact money for chart axes, e.g. $1.2M, ₪340K. Some ICU builds
+ * render whole compact values with a trailing ".0" ($340.0K); strip it
+ * so axis labels are identical across environments. */
 export function formatCompactMoney(amount: number, currency: string | null): string {
   try {
     return new Intl.NumberFormat(undefined, {
@@ -27,7 +29,9 @@ export function formatCompactMoney(amount: number, currency: string | null): str
       currencyDisplay: "narrowSymbol",
       notation: "compact",
       maximumFractionDigits: 1,
-    }).format(amount);
+    })
+      .format(amount)
+      .replace(/\.0(?=[A-Za-z])/, "");
   } catch {
     return `${amount.toLocaleString(undefined, { notation: "compact" })} ${currency ?? ""}`.trim();
   }
