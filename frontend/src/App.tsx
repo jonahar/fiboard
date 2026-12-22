@@ -193,8 +193,13 @@ function Shell() {
         <div className="mt-1.5 whitespace-nowrap text-[13px] text-muted">
           Your Beancount dashboard
         </div>
-        <div className="mt-4 truncate text-sm text-muted" title={status?.title}>
-          {status?.title ?? "loading…"}
+        <div className="mt-5 border-t border-line pt-3">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+            Ledger
+          </div>
+          <div className="mt-0.5 truncate text-sm font-semibold text-ink" title={status?.title}>
+            {status?.title ?? "loading…"}
+          </div>
         </div>
       </div>
       <nav className="mt-6 flex flex-col gap-1" aria-label="Reports">
