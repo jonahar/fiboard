@@ -16,6 +16,16 @@ apart. If a case is not covered here, FiBoard must fail loudly
   aggregates postings into positions; it never re-books lots. Booking
   method behavior (FIFO, STRICT, etc.) is whatever Beancount applied when
   loading the ledger.
+- One exception (amended December 2026): a balance-account reduction
+  booked *without* a cost spec — the classic case is an option expiring
+  worthless, `-1 OPT @ 0 USD` with no `{}` — is matched against open
+  lots oldest-first (FIFO), after spending any cost-less balance of the
+  same commodity in the account. Beancount leaves such a reduction as a
+  separate cost-less position next to the lot it closed, which would
+  otherwise show as a phantom holding and keep its cost basis in
+  cost-mode totals forever. Reductions that do specify a cost consume
+  the matching lot first. Flow accounts (Income/Expenses/Equity) are
+  never lot-matched.
 - Signed convention follows Beancount postings: debits positive, credits
   negative. Reports present liability/equity/income magnitudes as
   positive numbers in totals, with the accounting identity stated in the

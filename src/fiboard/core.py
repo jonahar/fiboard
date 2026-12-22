@@ -371,6 +371,174 @@ def load_snapshot(
 
 PositionKey = tuple[str, Decimal | None, str | None]
 
+# Roots whose postings are balance positions (lots), as opposed to flows.
+_BALANCE_ROOTS = ("Assets", "Liabilities")
+
+
+@dataclass
+class _Lot:
+    cost_number: Decimal
+    cost_currency: str | None
+    lot_date: date
+    units: Decimal
+    seq: int
+
+
+class LotBook:
+    """Chronological lot matching for balance positions, keyed by an
+    arbitrary hashable (account, or (account, tag) for dashboard widgets).
+
+    Beancount happily books a reduction with no cost spec — the classic
+    case is an option expiring worthless, recorded as ``-1 OPT @ 0 USD``
+    with no ``{}``. Plain aggregation then leaves a phantom ``+1 OPT
+    {cost}`` lot next to a ``-1 OPT`` cost-less position: net units zero,
+    but holdings still shows the lot and cost-mode totals still carry its
+    cost basis. So cost-less reductions here consume lots, oldest first
+    (FIFO), after spending any cost-less balance of the same commodity
+    (plain cash in the account is spent before cost lots of that
+    currency). Reductions that do specify a cost consume the matching
+    lot first, then other lots FIFO; any excess becomes a negative lot
+    at the specified cost (a short). Augmentations symmetrically close
+    negative lots / cost-less shorts before opening a new lot.
+    """
+
+    def __init__(self) -> None:
+        self._lots: dict[tuple[Any, str], list[_Lot]] = defaultdict(list)
+        self._costless: dict[tuple[Any, str], Decimal] = defaultdict(Decimal)
+        self._seq = 0
+
+    def _consume(
+        self,
+        book_key: tuple[Any, str],
+        amount: Decimal,
+        *,
+        sign: int,
+        match: tuple[Decimal, str | None, date | None] | None = None,
+    ) -> Decimal:
+        """Reduce lots whose units have ``sign`` toward zero by up to
+        ``amount`` (positive), oldest first. With ``match``, lots at that
+        cost are consumed before the rest. Returns the unconsumed rest."""
+        lots = [lot for lot in self._lots[book_key] if lot.units * sign > 0]
+        if match is not None:
+            cost_number, cost_currency, lot_date = match
+            lots.sort(
+                key=lambda lot: (
+                    not (
+                        lot.cost_number == cost_number
+                        and lot.cost_currency == cost_currency
+                    ),
+                    lot.lot_date != lot_date,
+                    lot.lot_date,
+                    lot.seq,
+                )
+            )
+        else:
+            lots.sort(key=lambda lot: (lot.lot_date, lot.seq))
+        remaining = amount
+        for lot in lots:
+            if remaining <= 0:
+                break
+            take = min(abs(lot.units), remaining)
+            lot.units -= sign * take
+            remaining -= take
+        return remaining
+
+    def _add_lot(
+        self,
+        book_key: tuple[Any, str],
+        units: Decimal,
+        cost_number: Decimal,
+        cost_currency: str | None,
+        lot_date: date,
+    ) -> None:
+        for lot in self._lots[book_key]:
+            if (
+                lot.cost_number == cost_number
+                and lot.cost_currency == cost_currency
+                and lot.lot_date == lot_date
+            ):
+                lot.units += units
+                return
+        self._seq += 1
+        self._lots[book_key].append(
+            _Lot(cost_number, cost_currency, lot_date, units, self._seq)
+        )
+
+    def add(
+        self,
+        key: Any,
+        commodity: str,
+        units: Decimal,
+        *,
+        cost_number: Decimal | None = None,
+        cost_currency: str | None = None,
+        lot_date: date | None = None,
+        on: date,
+    ) -> None:
+        if units == 0:
+            return
+        book_key = (key, commodity)
+        if cost_number is None:
+            if units > 0:
+                # Close shorts booked at cost before adding to the
+                # cost-less balance (e.g. shares received back).
+                remaining = self._consume(book_key, units, sign=-1)
+                if remaining > 0:
+                    self._costless[book_key] += remaining
+            else:
+                remaining = -units
+                # Spend the cost-less balance (cash) first, then lots.
+                take = min(max(self._costless[book_key], ZERO), remaining)
+                self._costless[book_key] -= take
+                remaining = self._consume(book_key, remaining - take, sign=1)
+                if remaining > 0:
+                    self._costless[book_key] -= remaining
+            return
+        effective_date = lot_date or on
+        if units > 0:
+            remaining = self._consume(
+                book_key,
+                units,
+                sign=-1,
+                match=(cost_number, cost_currency, lot_date),
+            )
+            if remaining > 0 and self._costless[book_key] < 0:
+                take = min(-self._costless[book_key], remaining)
+                self._costless[book_key] += take
+                remaining -= take
+            if remaining > 0:
+                self._add_lot(
+                    book_key, remaining, cost_number, cost_currency, effective_date
+                )
+        else:
+            remaining = self._consume(
+                book_key,
+                -units,
+                sign=1,
+                match=(cost_number, cost_currency, lot_date),
+            )
+            if remaining > 0:
+                self._add_lot(
+                    book_key, -remaining, cost_number, cost_currency, effective_date
+                )
+
+    def positions(self) -> dict[tuple[Any, str, Decimal | None, str | None], Decimal]:
+        """Current positions keyed by (key, commodity, cost, cost currency),
+        lots at the same cost merged across lot dates."""
+        result: dict[tuple[Any, str, Decimal | None, str | None], Decimal] = (
+            defaultdict(Decimal)
+        )
+        for (key, commodity), lots in self._lots.items():
+            for lot in lots:
+                if lot.units != 0:
+                    result[(key, commodity, lot.cost_number, lot.cost_currency)] += (
+                        lot.units
+                    )
+        for (key, commodity), units in self._costless.items():
+            if units != 0:
+                result[(key, commodity, None, None)] += units
+        return dict(result)
+
 
 def aggregate_positions(
     transactions: list[Any],
@@ -379,7 +547,14 @@ def aggregate_positions(
     date_to: date | None = None,
     roots: tuple[str, ...] | None = None,
 ) -> dict[str, dict[PositionKey, Decimal]]:
-    by_account: dict[str, dict[PositionKey, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
+    """Positions by account as of ``date_to``. Assets/Liabilities postings
+    go through chronological lot matching (see LotBook) so a cost-less
+    reduction closes lots instead of leaving a phantom position; flow
+    accounts (Income/Expenses/Equity) aggregate plainly."""
+    by_account: dict[str, dict[PositionKey, Decimal]] = defaultdict(
+        lambda: defaultdict(Decimal)
+    )
+    book = LotBook()
     for txn in transactions:
         if date_from is not None and txn.date < date_from:
             continue
@@ -387,14 +562,30 @@ def aggregate_positions(
             continue
         for posting in txn.postings:
             account = posting.account
-            if roots is not None and account.split(":", 1)[0] not in roots:
+            root = account.split(":", 1)[0]
+            if roots is not None and root not in roots:
                 continue
             if posting.units is None or posting.units.number is None:
                 continue
             cost_number = posting.cost.number if posting.cost else None
             cost_currency = posting.cost.currency if posting.cost else None
-            key: PositionKey = (posting.units.currency, cost_number, cost_currency)
-            by_account[account][key] += posting.units.number
+            if root in _BALANCE_ROOTS:
+                book.add(
+                    account,
+                    posting.units.currency,
+                    posting.units.number,
+                    cost_number=cost_number,
+                    cost_currency=cost_currency,
+                    lot_date=posting.cost.date if posting.cost else None,
+                    on=txn.date,
+                )
+            else:
+                key: PositionKey = (posting.units.currency, cost_number, cost_currency)
+                by_account[account][key] += posting.units.number
+    for (account, commodity, cost_number, cost_currency), units in (
+        book.positions().items()
+    ):
+        by_account[account][(commodity, cost_number, cost_currency)] += units
     return by_account
 
 

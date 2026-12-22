@@ -17,7 +17,7 @@ from decimal import Decimal
 from typing import Any
 
 from .config import WidgetConfig
-from .core import ZERO, Converter, Position, Snapshot, dec_str
+from .core import ZERO, Converter, LotBook, Position, Snapshot, dec_str
 
 _PERIOD_MONTHS = {"6m": 6, "12m": 12, "2y": 24, "5y": 60}
 _BUCKET_MONTHS = {"monthly": 1, "yearly": 12}
@@ -243,10 +243,56 @@ def _rows(
     return rows, total
 
 
+class _BalanceBook:
+    """Balance positions with the same lot matching as the reports
+    (core.LotBook), so a cost-less reduction closes lots here too instead
+    of leaving a phantom position in book-value totals. The tag is part
+    of the book key: a posting counted under several tags matches lots
+    within each tag separately, mirroring plain per-tag aggregation.
+    Flow accounts aggregate plainly."""
+
+    def __init__(self) -> None:
+        self._book = LotBook()
+        self._plain: dict[_AggKey, Decimal] = defaultdict(Decimal)
+
+    def add_posting(
+        self, account: str, tag: str | None, posting: Any, on: date
+    ) -> None:
+        cost_number = posting.cost.number if posting.cost else None
+        cost_currency = posting.cost.currency if posting.cost else None
+        if account.split(":", 1)[0] in ("Assets", "Liabilities"):
+            self._book.add(
+                (account, tag),
+                posting.units.currency,
+                posting.units.number,
+                cost_number=cost_number,
+                cost_currency=cost_currency,
+                lot_date=posting.cost.date if posting.cost else None,
+                on=on,
+            )
+        else:
+            key: _AggKey = (
+                account,
+                posting.units.currency,
+                cost_number,
+                cost_currency,
+                tag,
+            )
+            self._plain[key] += posting.units.number
+
+    def positions(self) -> dict[_AggKey, Decimal]:
+        result: dict[_AggKey, Decimal] = defaultdict(Decimal, self._plain)
+        for ((account, tag), commodity, cost_number, cost_currency), units in (
+            self._book.positions().items()
+        ):
+            result[(account, commodity, cost_number, cost_currency, tag)] += units
+        return dict(result)
+
+
 def _balance_positions(
     widget: WidgetConfig, snapshot: Snapshot, as_of: date
 ) -> dict[_AggKey, Decimal]:
-    positions: dict[_AggKey, Decimal] = defaultdict(Decimal)
+    book = _BalanceBook()
     for txn in snapshot.transactions:
         if txn.date > as_of:
             break
@@ -257,8 +303,8 @@ def _balance_positions(
             if not _selected(widget, posting.account, posting.units.currency, txn_tags):
                 continue
             for key in _posting_keys(widget, posting.account, posting, txn_tags):
-                positions[key] += posting.units.number
-    return dict(positions)
+                book.add_posting(posting.account, key[4], posting, txn.date)
+    return book.positions()
 
 
 def _widget_buckets(
@@ -288,7 +334,7 @@ def _series_widget(
     per_bucket: list[tuple[dict[str, Decimal], bool]] = []
     warnings: dict[tuple[str, str, str], Any] = {}
     if widget.measure == "balance":
-        positions: dict[_AggKey, Decimal] = defaultdict(Decimal)
+        book = _BalanceBook()
         txns = snapshot.transactions
         index = 0
         for bucket in buckets:
@@ -304,9 +350,11 @@ def _series_widget(
                     ):
                         continue
                     for key in _posting_keys(widget, posting.account, posting, txn_tags):
-                        positions[key] += posting.units.number
+                        book.add_posting(posting.account, key[4], posting, txn.date)
             converter = Converter(snapshot.prices, widget.conversion, currency, bucket.end)
-            per_bucket.append(_grouped_values(widget, snapshot, dict(positions), converter))
+            per_bucket.append(
+                _grouped_values(widget, snapshot, book.positions(), converter)
+            )
             warnings.update(converter.warnings)
     else:
         per_bucket = _flow_buckets(widget, snapshot, buckets, currency, warnings)
@@ -500,9 +548,7 @@ def _net_worth(
     first = snapshot.transactions[0].date if snapshot.transactions else None
     buckets = make_buckets(period, granularity, as_of, first)
     warnings: dict[tuple[str, str, str], Any] = {}
-    positions: dict[tuple[str, str, Decimal | None, str | None], Decimal] = defaultdict(
-        Decimal
-    )
+    book = _BalanceBook()
     txns = snapshot.transactions
     index = 0
     points: list[dict[str, Any]] = []
@@ -515,16 +561,16 @@ def _net_worth(
                     continue
                 if posting.units is None or posting.units.number is None:
                     continue
-                cost_number = posting.cost.number if posting.cost else None
-                cost_currency = posting.cost.currency if posting.cost else None
-                key = (posting.account, posting.units.currency, cost_number, cost_currency)
-                positions[key] += posting.units.number
+                book.add_posting(posting.account, None, posting, txn.date)
+        positions = book.positions()
         totals: dict[str, Decimal] = {}
         incomplete = False
         for mode in ("market", "cost"):
             converter = Converter(snapshot.prices, mode, currency, bucket.end)
             total = ZERO
-            for (_account, commodity, cost_number, cost_currency), units in positions.items():
+            for (_account, commodity, cost_number, cost_currency, _tag), units in (
+                positions.items()
+            ):
                 if units == 0:
                     continue
                 value = converter.value(Position(units, commodity, cost_number, cost_currency))

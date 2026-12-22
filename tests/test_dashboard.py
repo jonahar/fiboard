@@ -290,3 +290,43 @@ def test_dashboard_endpoint_defaults(tmp_path):
     assert body["widgets"] == []
     assert len(body["overview"]["net_worth"]) == 60
     assert len(body["overview"]["income_expenses"]) == 12
+
+
+def test_net_worth_book_excludes_expired_lot(tmp_path):
+    # A worthless expiry booked without a cost spec must not leave its
+    # cost basis in the book-value line.
+    ledger = tmp_path / "expiry.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Brokerage\n"
+        "2024-01-01 open Assets:Cash USD\n"
+        "2024-01-01 open Equity:Opening-Balances\n"
+        "2024-01-01 open Income:Gains\n"
+        '2024-01-01 * "Fund"\n'
+        "  Assets:Cash  10000 USD\n"
+        "  Equity:Opening-Balances\n"
+        '2024-01-02 * "Buy"\n'
+        "  Assets:Brokerage  4 OPT {10.00 USD}\n"
+        "  Assets:Cash  -40 USD\n"
+        '2024-01-03 * "Sell"\n'
+        "  Assets:Brokerage  -3 OPT {10.00 USD} @ 12.00 USD\n"
+        "  Assets:Cash  36 USD\n"
+        "  Income:Gains  -6 USD\n"
+        '2024-02-04 * "Expire"\n'
+        "  Assets:Brokerage  -1 OPT @ 0 USD\n"
+        "  Assets:Cash  0 USD\n"
+        "2024-02-04 price OPT 0 USD\n"
+    )
+    overview = dashboard(
+        load_snapshot(ledger),
+        [],
+        nw_period="all",
+        nw_granularity="monthly",
+        ie_period="all",
+        ie_granularity="monthly",
+        currency="USD",
+        as_of=date(2024, 2, 29),
+    )["overview"]
+    last = overview["net_worth"][-1]
+    assert Decimal(last["market"]) == Decimal("9996")
+    assert Decimal(last["book"]) == Decimal("9996")

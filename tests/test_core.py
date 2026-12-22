@@ -4,7 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from fiboard.core import balance_sheet, holdings, income_statement, journal, load_snapshot
+from fiboard.core import (
+    aggregate_positions,
+    balance_sheet,
+    holdings,
+    income_statement,
+    journal,
+    load_snapshot,
+)
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 
@@ -303,3 +310,102 @@ def test_zero_price_is_a_price_not_missing(tmp_path):
     assert report["warnings"] == []
     assert report["totals"]["incomplete"] is False
     assert Decimal(report["totals"]["assets"]) == 0
+
+
+def test_costless_reduction_closes_lot(tmp_path):
+    # An option expiring worthless is often booked as a reduction with a
+    # zero price and no cost spec. It must close the remaining lot, not
+    # leave a phantom 1-unit holding carrying its cost basis.
+    ledger = tmp_path / "expiry.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Brokerage\n"
+        "2024-01-01 open Assets:Cash USD\n"
+        "2024-01-01 open Equity:Opening-Balances\n"
+        "2024-01-01 open Income:Gains\n"
+        '2024-01-01 * "Fund"\n'
+        "  Assets:Cash  10000 USD\n"
+        "  Equity:Opening-Balances\n"
+        '2024-01-02 * "Buy"\n'
+        "  Assets:Brokerage  4 OPT {10.00 USD}\n"
+        "  Assets:Cash  -40 USD\n"
+        '2024-01-03 * "Sell"\n'
+        "  Assets:Brokerage  -3 OPT {10.00 USD} @ 12.00 USD\n"
+        "  Assets:Cash  36 USD\n"
+        "  Income:Gains  -6 USD\n"
+        '2024-01-04 * "Expire"\n'
+        "  Assets:Brokerage  -1 OPT @ 0 USD\n"
+        "  Assets:Cash  0 USD\n"
+        "2024-01-04 price OPT 0 USD\n"
+    )
+    snapshot = load_snapshot(ledger)
+    report = holdings(snapshot, as_of=date(2024, 12, 31), currency="USD")
+    assert report["rows"] == []
+    assert Decimal(report["totals"]["cost_basis"]) == 0
+    assert Decimal(report["totals"]["market_value"]) == 0
+    # Cost-mode balance sheet carries no phantom cost either: cash only.
+    sheet = balance_sheet(
+        snapshot, as_of=date(2024, 12, 31), mode="cost", currency="USD",
+        show_zero=False, show_closed=False,
+    )
+    assert Decimal(sheet["totals"]["assets"]) == Decimal("9996")
+
+
+def test_costless_reduction_consumes_lots_fifo(tmp_path):
+    ledger = tmp_path / "fifo.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Brokerage\n"
+        "2024-01-01 open Assets:Cash USD\n"
+        "2024-01-01 open Equity:Opening-Balances\n"
+        '2024-01-01 * "Fund"\n'
+        "  Assets:Cash  10000 USD\n"
+        "  Equity:Opening-Balances\n"
+        '2024-01-02 * "Buy"\n'
+        "  Assets:Brokerage  5 ACME {10.00 USD}\n"
+        "  Assets:Cash  -50 USD\n"
+        '2024-02-02 * "Buy more"\n'
+        "  Assets:Brokerage  5 ACME {20.00 USD}\n"
+        "  Assets:Cash  -100 USD\n"
+        '2024-03-02 * "Write off"\n'
+        "  Assets:Brokerage  -2 ACME @ 0 USD\n"
+        "  Assets:Cash  0 USD\n"
+        "2024-04-01 price ACME 25.00 USD\n"
+    )
+    report = holdings(
+        load_snapshot(ledger), as_of=date(2024, 4, 2), currency="USD"
+    )
+    (row,) = report["rows"]
+    assert Decimal(row["units"]) == Decimal(8)
+    assert [(lot["units"], lot["cost_per_unit"]) for lot in row["lots"]] == [
+        ("3", "10"),
+        ("5", "20"),
+    ]
+    assert Decimal(row["cost_basis"]) == Decimal(130)
+    assert Decimal(row["market_value"]) == Decimal(200)
+
+
+def test_costless_spending_spends_cash_before_cost_lots(tmp_path):
+    # Plain cash and cost lots of the same currency in one account:
+    # spending the currency reduces the cash, not the lots.
+    ledger = tmp_path / "cash.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        'option "operating_currency" "ILS"\n'
+        "2024-01-01 open Assets:Wallet\n"
+        "2024-01-01 open Equity:Opening-Balances\n"
+        "2024-01-01 open Expenses:Food\n"
+        '2024-01-01 * "Fund"\n'
+        "  Assets:Wallet  100 USD\n"
+        "  Equity:Opening-Balances\n"
+        '2024-01-02 * "Buy dollars"\n'
+        "  Assets:Wallet  10 USD {3.00 ILS}\n"
+        "  Equity:Opening-Balances  -30 ILS\n"
+        '2024-01-03 * "Spend"\n'
+        "  Assets:Wallet  -50 USD\n"
+        "  Expenses:Food  50 USD\n"
+    )
+    snapshot = load_snapshot(ledger)
+    positions = aggregate_positions(snapshot.transactions)["Assets:Wallet"]
+    assert positions[("USD", None, None)] == Decimal(50)
+    assert positions[("USD", Decimal("3.00"), "ILS")] == Decimal(10)
