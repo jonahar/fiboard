@@ -19,8 +19,8 @@ source of truth, and Beanlens never modifies it.
 > sheet, income statement, holdings, commodities/prices, journal
 > explorer) works against
 > fixture and real ledgers. A Docker image is published to GHCR (see
-> below); there is no PyPI release or password login yet — those are
-> planned.
+> below), and releases are published to PyPI (the first release is
+> pending). There is no password login yet — that is planned.
 
 ## What Beanlens is / isn't
 
@@ -55,6 +55,19 @@ source of truth, and Beanlens never modifies it.
 
 ## Quickstart
 
+From PyPI (requires Python ≥ 3.11; the web UI is bundled, no Node
+needed). The first PyPI release is pending — until it lands, use the
+from-source or Docker route below:
+
+```bash
+uvx beanlens path/to/your-ledger.beancount
+# or, to install it permanently:
+pipx install beanlens
+beanlens path/to/your-ledger.beancount
+```
+
+Then open <http://127.0.0.1:8765>.
+
 From source (requires Python ≥ 3.11, [uv](https://docs.astral.sh/uv/), and
 Node ≥ 20 for the one-time frontend build):
 
@@ -72,9 +85,6 @@ Try it against the bundled example ledger:
 ```bash
 uv run beanlens fixtures/multi.beancount
 ```
-
-A PyPI release (`uvx beanlens …` / `pipx run beanlens …`) is planned once
-the MVP settles; it does not exist yet.
 
 ### Ledgers with Python plugins
 
@@ -325,9 +335,9 @@ rebuild it. Backend-only changes need only a restart.
 - **Now:** read-only MVP — dashboard with declarative custom widgets,
   balance sheet, income statement, holdings basics, commodities/prices,
   journal explorer, conversion controls, diagnostics, file-watch refresh,
-  Docker image on GHCR.
+  Docker image on GHCR, PyPI releases via Trusted Publishing.
 - **Next:** documents, error workflows;
-  optional single-password login; PyPI release.
+  optional single-password login.
 - **Later:** saved views, BQL query console, Python + custom-frontend
   extensions with a versioned SDK (declarative dashboards are Tier 1;
   see [docs/extensions.md](docs/extensions.md)), and — as its own design

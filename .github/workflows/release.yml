@@ -1,0 +1,101 @@
+name: Release
+
+# Publishes to PyPI via Trusted Publishing (OIDC) when a version tag is
+# pushed. The same tag also publishes the Docker image (see docker.yml).
+# The PyPI project must have a trusted/pending publisher registered for:
+# owner jonahar, repository beanlens, workflow release.yml, environment pypi.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Verify tag matches package version
+        run: |
+          python3 - <<'EOF'
+          import os
+          import sys
+          import tomllib
+
+          with open("pyproject.toml", "rb") as f:
+              version = tomllib.load(f)["project"]["version"]
+          tag = os.environ["GITHUB_REF_NAME"]
+          if tag != f"v{version}":
+              sys.exit(f"Tag {tag} does not match pyproject version {version}")
+          print(f"Tag {tag} matches package version {version}")
+          EOF
+
+      # Build the SPA and bundle it into the Python package, exactly as a
+      # local release build does. npm ci first so the script reuses these
+      # locked dependencies instead of installing its own.
+      - name: Build frontend
+        run: |
+          cd frontend && npm ci && cd ..
+          ./scripts/build-frontend.sh
+
+      - name: Build wheel and sdist
+        run: uv build
+
+      # The bundled frontend is gitignored build output; fail loudly rather
+      # than publish a package whose UI is missing.
+      - name: Verify distributions contain the bundled frontend
+        run: |
+          python3 - <<'EOF'
+          import glob
+          import sys
+          import tarfile
+          import zipfile
+
+          def has_frontend(names):
+              return any(n.endswith("beanlens/static/index.html") for n in names) and any(
+                  "beanlens/static/assets/" in n for n in names
+              )
+
+          wheels = glob.glob("dist/*.whl")
+          sdists = glob.glob("dist/*.tar.gz")
+          if len(wheels) != 1 or len(sdists) != 1:
+              sys.exit(f"Expected one wheel and one sdist, got {wheels} {sdists}")
+          if not has_frontend(zipfile.ZipFile(wheels[0]).namelist()):
+              sys.exit(f"{wheels[0]} is missing beanlens/static/")
+          with tarfile.open(sdists[0]) as tf:
+              if not has_frontend(tf.getnames()):
+                  sys.exit(f"{sdists[0]} is missing beanlens/static/")
+          print("Wheel and sdist both contain the bundled frontend")
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      # Required for Trusted Publishing (OIDC) and attestations.
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
