@@ -927,7 +927,7 @@ function GainCell({ row, currency }: { row: HoldingRow; currency: string }) {
     <span className={row.gain === null ? "" : negative ? "text-error-ink" : "text-accent"}>
       {formatMoney(row.gain, currency)}
       {row.gain_percent !== null && (
-        <span className="ml-1.5 text-xs">{formatPercent(row.gain_percent)}</span>
+        <span className="ml-2 text-xs">{formatPercent(row.gain_percent)}</span>
       )}
     </span>
   );
@@ -945,8 +945,9 @@ function HoldingsPage() {
   });
   const data = query.data;
   const totals = (data?.totals ?? {}) as Record<string, string | boolean | null>;
-  const th = "pb-2 text-right font-medium text-muted first:text-left";
-  const td = "tabular py-2 text-right align-top";
+  const th =
+    "pb-2.5 pl-6 text-right font-medium whitespace-nowrap text-muted first:pl-0 first:text-left";
+  const td = "tabular py-3 pl-6 text-right align-top whitespace-nowrap";
   return (
     <>
       <h1 className="mb-4 text-xl font-semibold">Holdings</h1>
@@ -1004,7 +1005,7 @@ function HoldingsPage() {
                         key={`${row.account}:${row.commodity}:${row.cost_currency}`}
                         className="border-b border-line/60 last:border-0"
                       >
-                        <td className="py-2 pr-3 align-top">
+                        <td className="py-3 pr-3 align-top">
                           <button
                             className="text-left hover:text-accent"
                             title={`Journal for ${row.account}`}
@@ -1092,8 +1093,9 @@ function CommoditiesPage() {
         String(value).toLowerCase().includes(needle),
       ),
   );
-  const th = "pb-2 text-right font-medium text-muted first:text-left";
-  const td = "tabular py-2 text-right align-top";
+  const th =
+    "pb-2.5 pl-6 text-right font-medium whitespace-nowrap text-muted first:pl-0 first:text-left";
+  const td = "tabular py-3 pl-6 text-right align-top whitespace-nowrap";
   return (
     <>
       <h1 className="mb-4 text-xl font-semibold">Commodities</h1>
@@ -1145,7 +1147,7 @@ function CommoditiesPage() {
                         })
                       }
                     >
-                      <td className="py-2 pr-3 align-top">
+                      <td className="py-3 pr-3 align-top">
                         <span className="font-medium">{row.commodity}</span>
                         {metaSummary(row.meta) && (
                           <span className="block text-xs text-muted">
@@ -1201,8 +1203,9 @@ function CommodityPage() {
     retry: false,
   });
   const data = query.data;
-  const th = "pb-2 text-right font-medium text-muted first:text-left";
-  const td = "tabular py-2 text-right align-top";
+  const th =
+    "pb-2.5 pl-6 text-right font-medium whitespace-nowrap text-muted first:pl-0 first:text-left";
+  const td = "tabular py-3 pl-6 text-right align-top whitespace-nowrap";
   const priceRows = (data?.price_history ?? [])
     .flatMap((series) =>
       series.points.map((point) => ({ ...point, currency: series.currency })),
@@ -1326,7 +1329,7 @@ function CommodityPage() {
                         key={`${position.account}:${position.cost_currency ?? ""}`}
                         className="border-b border-line/60 last:border-0"
                       >
-                        <td className="py-2 pr-3 align-top">
+                        <td className="py-3 pr-3 align-top">
                           <button
                             className="text-left hover:text-accent"
                             title={`Journal for ${position.account}`}
