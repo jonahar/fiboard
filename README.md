@@ -10,9 +10,10 @@ A modern, local-first financial dashboard and web UI for
 FiBoard runs against a ledger file on your own machine — no accounts, no
 cloud, no telemetry — and gives you a few things done well: a
 **dashboard** (net worth market vs. book, income vs. expenses, plus your
-own declarative charts), a **balance sheet**, an **income statement**
-(filterable by tag, so you can see just the income and expenses of one
-project or trip),
+own declarative charts), a **balance sheet** and an **income statement**
+(both sortable by amount at every account level; the income statement
+also filterable by tag, so you can see just the income and expenses of
+one project or trip),
 **holdings** (cost basis, market value, unrealized gain per position,
 sortable by any column),
 **commodities** (metadata, held units, latest prices, and a price-history

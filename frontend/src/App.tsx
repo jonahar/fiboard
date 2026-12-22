@@ -37,6 +37,7 @@ import {
   type HoldingsSortKey,
   type SortDirection,
 } from "./holdings-sort";
+import { parseTreeSort, sortSections, type TreeSort } from "./tree-sort";
 import logoMark from "./logo-mark.svg";
 
 const StatusContext = createContext<Status | null>(null);
@@ -50,6 +51,7 @@ interface ReportSearch {
   from?: string;
   to?: string;
   preset?: string;
+  sort?: string;
 }
 interface IncomeSearch extends ReportSearch {
   tag?: string;
@@ -668,6 +670,7 @@ function ReportControls({
   dateField,
   showConversion = true,
   conversionModes = ["market", "cost", "units"],
+  showSort = false,
   children,
 }: {
   search: ReportSearch;
@@ -675,6 +678,7 @@ function ReportControls({
   dateField: "as_of" | "range";
   showConversion?: boolean;
   conversionModes?: Conversion[];
+  showSort?: boolean;
   children?: ReactNode;
 }) {
   const status = useStatus();
@@ -739,6 +743,37 @@ function ReportControls({
             />
           </label>
         </>
+      )}
+      {showSort && (
+        <div
+          className="flex rounded-full bg-card p-1 ring-1 ring-line"
+          role="group"
+          aria-label="Sort accounts"
+        >
+          {(
+            [
+              ["name", "Name", "Sort by account name"],
+              ["amount-desc", "Amount ↓", "Sort by amount, largest first"],
+              ["amount-asc", "Amount ↑", "Sort by amount, smallest first"],
+            ] as [TreeSort, string, string][]
+          ).map(([value, label, title]) => (
+            <button
+              key={value}
+              title={title}
+              aria-pressed={parseTreeSort(search.sort) === value}
+              onClick={() =>
+                onChange({ sort: value === "name" ? undefined : value })
+              }
+              className={`rounded-full px-3 py-1 text-sm transition ${
+                parseTreeSort(search.sort) === value
+                  ? "bg-accent-soft font-medium text-accent"
+                  : "text-muted"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       )}
       {children}
     </div>
@@ -906,7 +941,8 @@ function BalanceSheetPage() {
   const conversion = search.conversion ?? "market";
   const currency = search.currency ?? status?.default_currency;
   const query = useQuery({
-    queryKey: ["balance-sheet", search, status?.snapshot_id],
+    // Sort is client-side only; keep it out of the key to avoid refetching.
+    queryKey: ["balance-sheet", { ...search, sort: undefined }, status?.snapshot_id],
     queryFn: () =>
       api.balanceSheet({ as_of: search.as_of, conversion, currency }),
     enabled: !!status,
@@ -921,6 +957,7 @@ function BalanceSheetPage() {
       <ReportControls
         search={search}
         dateField="as_of"
+        showSort
         onChange={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }) })}
       />
       {query.isLoading && <p className="text-muted">Loading…</p>}
@@ -937,7 +974,7 @@ function BalanceSheetPage() {
               currency={data.currency}
             />
           </div>
-          <AccountSections sections={data.sections}>
+          <AccountSections sections={sortSections(data.sections, parseTreeSort(search.sort))}>
             <Card>
               <div className="flex items-baseline justify-between py-[3px] text-sm leading-5">
                 <span className="font-semibold">Net income (to date)</span>
@@ -1562,7 +1599,13 @@ function IncomeStatementPage() {
       ? { from: search.from, to: search.to }
       : presetRange(search.preset);
   const query = useQuery({
-    queryKey: ["income-statement", search, range, status?.snapshot_id],
+    // Sort is client-side only; keep it out of the key to avoid refetching.
+    queryKey: [
+      "income-statement",
+      { ...search, sort: undefined },
+      range,
+      status?.snapshot_id,
+    ],
     queryFn: () =>
       api.incomeStatement({ ...range, conversion, currency, tag: search.tag }),
     enabled: !!status,
@@ -1601,6 +1644,7 @@ function IncomeStatementPage() {
         search={{ ...search, conversion, from: range.from, to: range.to }}
         dateField="range"
         conversionModes={["market", "units"]}
+        showSort
         onChange={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }) })}
       >
         <FuzzyAutocomplete
@@ -1641,7 +1685,7 @@ function IncomeStatementPage() {
             <Headline label="Net" amount={totals.net as string} currency={data.currency} accent />
           </div>
           <AccountSections
-            sections={data.sections}
+            sections={sortSections(data.sections, parseTreeSort(search.sort))}
             journalSearch={{ tag: search.tag, from: range.from, to: range.to }}
           />
         </>
