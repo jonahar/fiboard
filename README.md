@@ -24,8 +24,8 @@ source of truth, and FiBoard never modifies it.
 > sheet, income statement, holdings, commodities/prices, journal
 > explorer) works against
 > fixture and real ledgers. A Docker image is published to GHCR (see
-> below), and releases are published to PyPI (the first release is
-> pending). There is no password login yet — that is planned.
+> below), and releases are published to PyPI. There is no password
+> login yet — that is planned.
 
 ## What FiBoard is / isn't
 
@@ -61,8 +61,7 @@ source of truth, and FiBoard never modifies it.
 ## Quickstart
 
 From PyPI (requires Python ≥ 3.11; the web UI is bundled, no Node
-needed). The first PyPI release is pending — until it lands, use the
-from-source or Docker route below:
+needed):
 
 ```bash
 uvx fiboard path/to/your-ledger.beancount
