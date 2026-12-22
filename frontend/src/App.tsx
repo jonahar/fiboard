@@ -30,6 +30,7 @@ import { priceChartSeries } from "./commodity-chart";
 import { searchAccounts } from "./account-search";
 import { filterCurrencies } from "./currency";
 import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
+import logoMark from "./logo-mark.svg";
 
 const StatusContext = createContext<Status | null>(null);
 const useStatus = () => useContext(StatusContext);
@@ -185,7 +186,10 @@ function Shell() {
   const sidebar = (
     <div className="flex h-full flex-col px-4 py-5">
       <div className="px-2">
-        <div className="text-2xl font-semibold tracking-tight">FiBoard</div>
+        <div className="flex items-center gap-2.5">
+          <img src={logoMark} alt="" className="h-9 w-9" />
+          <div className="text-2xl font-semibold tracking-tight">FiBoard</div>
+        </div>
         <div className="mt-0.5 truncate text-sm text-muted" title={status?.title}>
           {status?.title ?? "loading…"}
         </div>
@@ -259,6 +263,7 @@ function Shell() {
                 />
               </svg>
             </button>
+            <img src={logoMark} alt="" className="h-8 w-8" />
             <span className="text-xl font-semibold tracking-tight">FiBoard</span>
             <span className="truncate text-sm text-muted">{status?.title ?? ""}</span>
             <span className="ml-auto">

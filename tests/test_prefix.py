@@ -15,6 +15,7 @@ INDEX_HTML = """<!doctype html>
   <head>
     <meta charset="UTF-8" />
     <title>FiBoard</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script type="module" crossorigin src="/assets/index-test.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-test.css">
   </head>
@@ -29,6 +30,7 @@ def static_dir(tmp_path, monkeypatch):
     (tmp_path / "index.html").write_text(INDEX_HTML)
     (tmp_path / "assets" / "index-test.js").write_text("// bundle")
     (tmp_path / "assets" / "index-test.css").write_text("/* styles */")
+    (tmp_path / "favicon.svg").write_text("<svg/>")
     monkeypatch.setattr(app_module, "STATIC_DIR", tmp_path)
     return tmp_path
 
@@ -101,6 +103,7 @@ def test_index_injects_base_and_rewrites_assets(prefixed_client):
     assert 'window.__FIBOARD_BASE__="/fiboard"' in response.text
     assert 'src="/fiboard/assets/index-test.js"' in response.text
     assert 'href="/fiboard/assets/index-test.css"' in response.text
+    assert 'href="/fiboard/favicon.svg"' in response.text
     assert '"/assets/' not in response.text
 
 
@@ -108,6 +111,7 @@ def test_assets_served_under_prefix(prefixed_client):
     response = prefixed_client.get("/fiboard/assets/index-test.js")
     assert response.status_code == 200
     assert response.text == "// bundle"
+    assert prefixed_client.get("/fiboard/favicon.svg").status_code == 200
 
 
 def test_no_prefix_behavior_unchanged(static_dir):

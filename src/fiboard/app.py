@@ -275,6 +275,7 @@ def create_app(service: LedgerService, prefix: str = "") -> FastAPI:
             # the prefix; the bundle itself is prefix-agnostic.
             html = index.read_text(encoding="utf-8")
             html = html.replace('="/assets/', f'="{prefix}/assets/')
+            html = html.replace('="/favicon.svg"', f'="{prefix}/favicon.svg"')
             injection = f"<script>window.__FIBOARD_BASE__={json.dumps(prefix)};</script>"
             html = html.replace("</head>", f"{injection}</head>", 1)
             return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
