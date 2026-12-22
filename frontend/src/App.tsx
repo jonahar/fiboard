@@ -30,6 +30,13 @@ import { priceChartSeries } from "./commodity-chart";
 import { searchAccounts } from "./account-search";
 import { filterCurrencies } from "./currency";
 import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
+import {
+  defaultDirection,
+  isHoldingsSortKey,
+  sortHoldings,
+  type HoldingsSortKey,
+  type SortDirection,
+} from "./holdings-sort";
 import logoMark from "./logo-mark.svg";
 
 const StatusContext = createContext<Status | null>(null);
@@ -43,6 +50,10 @@ interface ReportSearch {
   from?: string;
   to?: string;
   preset?: string;
+}
+interface HoldingsSearch extends ReportSearch {
+  sort?: string;
+  dir?: string;
 }
 interface DashboardSearch {
   nw_period?: string;
@@ -91,7 +102,7 @@ const incomeRoute = createRoute({
 const holdingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/holdings",
-  validateSearch: (s: Record<string, unknown>): ReportSearch => s as ReportSearch,
+  validateSearch: (s: Record<string, unknown>): HoldingsSearch => s as HoldingsSearch,
   component: HoldingsPage,
 });
 const commoditiesRoute = createRoute({
@@ -926,15 +937,59 @@ function BalanceSheetPage() {
   );
 }
 
-function GainCell({ row, currency }: { row: HoldingRow; currency: string }) {
-  const negative = row.gain !== null && Number(row.gain) < 0;
+function gainClass(row: HoldingRow): string {
+  if (row.gain === null) return "";
+  return Number(row.gain) < 0 ? "text-error-ink" : "text-accent";
+}
+
+const HOLDINGS_COLUMNS: { key: HoldingsSortKey; label: string }[] = [
+  { key: "holding", label: "Holding" },
+  { key: "units", label: "Units" },
+  { key: "average_cost", label: "Avg cost" },
+  { key: "price", label: "Price" },
+  { key: "cost_basis", label: "Cost basis" },
+  { key: "market_value", label: "Market value" },
+  { key: "gain", label: "Gain" },
+  { key: "gain_percent", label: "Gain %" },
+];
+
+function SortableHeader({
+  label,
+  sortKey,
+  activeKey,
+  direction,
+  className,
+  onSort,
+}: {
+  label: string;
+  sortKey: HoldingsSortKey;
+  activeKey: HoldingsSortKey;
+  direction: SortDirection;
+  className: string;
+  onSort: (key: HoldingsSortKey) => void;
+}) {
+  const active = sortKey === activeKey;
   return (
-    <span className={row.gain === null ? "" : negative ? "text-error-ink" : "text-accent"}>
-      {formatMoney(row.gain, currency)}
-      {row.gain_percent !== null && (
-        <span className="ml-2 text-xs">{formatPercent(row.gain_percent)}</span>
-      )}
-    </span>
+    <th
+      className={className}
+      aria-sort={active ? (direction === "asc" ? "ascending" : "descending") : undefined}
+    >
+      <button
+        onClick={() => onSort(sortKey)}
+        title={`Sort by ${label}`}
+        className={`inline-flex items-center gap-1 hover:text-ink ${
+          active ? "text-ink" : ""
+        }`}
+      >
+        {label}
+        <span
+          aria-hidden
+          className={`text-[10px] ${active ? "text-accent" : "text-transparent"}`}
+        >
+          {active && direction === "asc" ? "▲" : "▼"}
+        </span>
+      </button>
+    </th>
   );
 }
 
@@ -944,12 +999,37 @@ function HoldingsPage() {
   const status = useStatus();
   const currency = search.currency ?? status?.default_currency;
   const query = useQuery({
-    queryKey: ["holdings", search, status?.snapshot_id],
+    // Sort state is client-side only; keep it out of the query key so
+    // re-sorting never refetches.
+    queryKey: ["holdings", search.as_of, currency, status?.snapshot_id],
     queryFn: () => api.holdings({ as_of: search.as_of, currency }),
     enabled: !!status,
   });
   const data = query.data;
   const totals = (data?.totals ?? {}) as Record<string, string | boolean | null>;
+  const sortKey: HoldingsSortKey = isHoldingsSortKey(search.sort)
+    ? search.sort
+    : "market_value";
+  const direction: SortDirection =
+    search.dir === "asc" || search.dir === "desc" ? search.dir : "desc";
+  const rows = data ? sortHoldings(data.rows, sortKey, direction) : [];
+  const onSort = (key: HoldingsSortKey) => {
+    const nextDirection =
+      key === sortKey
+        ? direction === "asc"
+          ? "desc"
+          : "asc"
+        : defaultDirection(key);
+    const isDefault = key === "market_value" && nextDirection === "desc";
+    void navigate({
+      search: (s) => ({
+        ...s,
+        sort: isDefault ? undefined : key,
+        dir: isDefault ? undefined : nextDirection,
+      }),
+      replace: true,
+    });
+  };
   const th =
     "pb-2.5 pl-6 text-right font-medium whitespace-nowrap text-muted first:pl-0 first:text-left";
   const td = "tabular py-3 pl-6 text-right align-top whitespace-nowrap";
@@ -995,17 +1075,21 @@ function HoldingsPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-line">
-                      <th className={th}>Holding</th>
-                      <th className={th}>Units</th>
-                      <th className={th}>Avg cost</th>
-                      <th className={th}>Price</th>
-                      <th className={th}>Cost basis</th>
-                      <th className={th}>Market value</th>
-                      <th className={th}>Gain</th>
+                      {HOLDINGS_COLUMNS.map((column) => (
+                        <SortableHeader
+                          key={column.key}
+                          label={column.label}
+                          sortKey={column.key}
+                          activeKey={sortKey}
+                          direction={direction}
+                          className={th}
+                          onSort={onSort}
+                        />
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {data.rows.map((row) => (
+                    {rows.map((row) => (
                       <tr
                         key={`${row.account}:${row.commodity}:${row.cost_currency}`}
                         className="border-b border-line/60 last:border-0"
@@ -1050,7 +1134,14 @@ function HoldingsPage() {
                           {formatMoney(row.market_value, data.currency)}
                         </td>
                         <td className={td}>
-                          <GainCell row={row} currency={data.currency} />
+                          <span className={gainClass(row)}>
+                            {formatMoney(row.gain, data.currency)}
+                          </span>
+                        </td>
+                        <td className={td}>
+                          <span className={gainClass(row)}>
+                            {formatPercent(row.gain_percent)}
+                          </span>
                         </td>
                       </tr>
                     ))}
@@ -1060,8 +1151,8 @@ function HoldingsPage() {
             )}
           </Card>
           <p className="mt-3 text-sm text-muted">
-            Positions with a cost basis, largest market value first. Click a holding to see
-            its account journal.
+            Positions with a cost basis. Click a column header to sort; click a holding to
+            see its account journal.
             {totals.incomplete === true &&
               " Some rows could not be valued and are excluded from the totals."}
           </p>

@@ -11,7 +11,8 @@ FiBoard runs against a ledger file on your own machine — no accounts, no
 cloud, no telemetry — and gives you a few things done well: a
 **dashboard** (net worth market vs. book, income vs. expenses, plus your
 own declarative charts), a **balance sheet**, an **income statement**,
-**holdings** (cost basis, market value, unrealized gain per position),
+**holdings** (cost basis, market value, unrealized gain per position,
+sortable by any column),
 **commodities** (metadata, held units, latest prices, and a price-history
 chart per commodity), and a fast **journal explorer** with
 drill-down by account and tag. It is read-only: your ledger file stays the
