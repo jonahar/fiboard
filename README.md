@@ -190,8 +190,10 @@ file.
 
 The Dashboard page has a built-in **Overview** — net worth over time
 (market vs. book value; the gap is unrealized gain) and income vs.
-expenses per period, with period (6M–All), granularity
-(monthly/quarterly/yearly), currency, and as-of controls — and a
+expenses per period. Each chart has its own period (6M–All) and
+granularity (monthly/yearly) controls in its header — net worth
+defaults to 5Y monthly, income vs. expenses to 12M monthly — while
+currency and as-of apply to the whole page. Below it is a
 **Custom** section you declare yourself in `fiboard.toml`. Custom
 widgets are declarative: no code, just a selection, a grouping, and a
 chart form. Grouping can follow your account structure or metadata you

@@ -249,8 +249,10 @@ class DashboardModel(BaseModel):
     snapshot_id: str
     currency: str
     as_of: str
-    period: str
-    granularity: str
+    nw_period: str
+    nw_granularity: str
+    ie_period: str
+    ie_granularity: str
     overview: OverviewModel
     widgets: list[WidgetModel]
 

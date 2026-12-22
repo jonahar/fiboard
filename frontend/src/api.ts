@@ -41,8 +41,10 @@ export const api = {
   },
   diagnostics: () => getJson<Diagnostics>(withBase("/api/v1/diagnostics")),
   dashboard: (p: {
-    period?: string;
-    granularity?: string;
+    nw_period?: string;
+    nw_granularity?: string;
+    ie_period?: string;
+    ie_granularity?: string;
     currency?: string;
     as_of?: string;
   }) => getJson<Dashboard>(withBase(`/api/v1/dashboard${qs(p)}`)),

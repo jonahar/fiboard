@@ -35,7 +35,7 @@ from .service import LedgerService
 
 Conversion = Literal["market", "cost", "units"]
 Period = Literal["6m", "12m", "2y", "5y", "all"]
-Granularity = Literal["monthly", "quarterly", "yearly"]
+Granularity = Literal["monthly", "yearly"]
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -132,16 +132,20 @@ def create_app(service: LedgerService, prefix: str = "") -> FastAPI:
 
     @app.get(f"{prefix}/api/v1/dashboard", response_model=DashboardModel)
     def get_dashboard(
-        period: Period = "12m",
-        granularity: Granularity | None = None,
+        nw_period: Period = "5y",
+        nw_granularity: Granularity | None = None,
+        ie_period: Period = "12m",
+        ie_granularity: Granularity | None = None,
         currency: str | None = None,
         as_of: date | None = None,
     ) -> dict:
         return dashboard(
             service.snapshot,
             service.config.widgets,
-            period=period,
-            granularity=granularity,
+            nw_period=nw_period,
+            nw_granularity=nw_granularity,
+            ie_period=ie_period,
+            ie_granularity=ie_granularity,
             currency=currency or service.snapshot.default_currency,
             as_of=as_of or date.today(),
         )

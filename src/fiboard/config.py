@@ -19,7 +19,7 @@ DEFAULT_PAGES = ("dashboard", "balance-sheet", "income-statement", "holdings", "
 
 WIDGET_TYPES = ("allocation", "table", "top", "series", "bars")
 PERIODS = ("6m", "12m", "2y", "5y", "all")
-GRANULARITIES = ("monthly", "quarterly", "yearly")
+GRANULARITIES = ("monthly", "yearly")
 
 # group_by sources: a closed vocabulary. A list is a fallback chain —
 # the first source yielding a non-empty label wins.
@@ -94,8 +94,8 @@ class WidgetConfig:
     # Sources for the filter_group test; None = test the group label itself.
     filter_by: list[str] | None = None
     limit: int | None = None
-    range: str | None = None  # period preset; None = page period
-    granularity: str | None = None  # None = page granularity
+    range: str | None = None  # period preset; None = 12m
+    granularity: str | None = None  # None = monthly
     measure: str = "balance"  # series: "balance" | "flow"
     tags: list[str] = field(default_factory=list)
     commodities: list[str] = field(default_factory=list)

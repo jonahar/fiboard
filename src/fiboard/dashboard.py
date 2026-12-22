@@ -20,11 +20,17 @@ from .config import WidgetConfig
 from .core import ZERO, Converter, Position, Snapshot, dec_str
 
 _PERIOD_MONTHS = {"6m": 6, "12m": 12, "2y": 24, "5y": 60}
-_BUCKET_MONTHS = {"monthly": 1, "quarterly": 3, "yearly": 12}
+_BUCKET_MONTHS = {"monthly": 1, "yearly": 12}
+
+# Custom series/bars widgets without their own range/granularity.
+_WIDGET_DEFAULT_PERIOD = "12m"
+_WIDGET_DEFAULT_GRANULARITY = "monthly"
 
 
 def default_granularity(period: str) -> str:
-    return "monthly" if period in ("6m", "12m", "2y") else "quarterly"
+    """Bucket size when the caller doesn't pick one: monthly up to 2y,
+    yearly beyond (a bar chart of 60+ monthly buckets is unreadable)."""
+    return "monthly" if period in ("6m", "12m", "2y") else "yearly"
 
 
 @dataclass
@@ -44,16 +50,12 @@ def _add_months(day: date, months: int) -> date:
 def _bucket_start(day: date, granularity: str) -> date:
     if granularity == "monthly":
         return date(day.year, day.month, 1)
-    if granularity == "quarterly":
-        return date(day.year, 3 * ((day.month - 1) // 3) + 1, 1)
     return date(day.year, 1, 1)
 
 
 def _bucket_label(start: date, granularity: str) -> str:
     if granularity == "monthly":
         return start.strftime("%b %Y")
-    if granularity == "quarterly":
-        return f"{start.year} Q{(start.month - 1) // 3 + 1}"
     return str(start.year)
 
 
@@ -485,26 +487,25 @@ def _compute_widget(
     return base
 
 
-def _overview(
+def _net_worth(
     snapshot: Snapshot,
     *,
     period: str,
     granularity: str,
     currency: str,
     as_of: date,
-) -> dict[str, Any]:
+) -> tuple[list[dict[str, Any]], dict[tuple[str, str, str], Any]]:
+    """Net worth (Assets + Liabilities, signed) at each bucket end,
+    market and book (cost), computed incrementally."""
     first = snapshot.transactions[0].date if snapshot.transactions else None
     buckets = make_buckets(period, granularity, as_of, first)
     warnings: dict[tuple[str, str, str], Any] = {}
-
-    # Net worth (Assets + Liabilities, signed) at each bucket end,
-    # market and book (cost), computed incrementally.
     positions: dict[tuple[str, str, Decimal | None, str | None], Decimal] = defaultdict(
         Decimal
     )
     txns = snapshot.transactions
     index = 0
-    net_worth: list[dict[str, Any]] = []
+    points: list[dict[str, Any]] = []
     for bucket in buckets:
         while index < len(txns) and txns[index].date <= bucket.end:
             txn = txns[index]
@@ -533,7 +534,7 @@ def _overview(
                     total += value
             totals[mode] = total
             warnings.update(converter.warnings)
-        net_worth.append(
+        points.append(
             {
                 "date": bucket.end.isoformat(),
                 "label": bucket.label,
@@ -542,9 +543,22 @@ def _overview(
                 "incomplete": incomplete,
             }
         )
+    return points, warnings
 
-    # Income vs expenses flow per bucket, converted at bucket-end rates
-    # (same convention as the income statement).
+
+def _income_expenses(
+    snapshot: Snapshot,
+    *,
+    period: str,
+    granularity: str,
+    currency: str,
+    as_of: date,
+) -> tuple[list[dict[str, Any]], dict[tuple[str, str, str], Any]]:
+    """Income vs expenses flow per bucket, converted at bucket-end
+    rates (same convention as the income statement)."""
+    first = snapshot.transactions[0].date if snapshot.transactions else None
+    buckets = make_buckets(period, granularity, as_of, first)
+    warnings: dict[tuple[str, str, str], Any] = {}
     converters = [
         Converter(snapshot.prices, "market", currency, bucket.end) for bucket in buckets
     ]
@@ -552,7 +566,7 @@ def _overview(
     expenses = [ZERO] * len(buckets)
     flow_incomplete = [False] * len(buckets)
     starts = [bucket.start for bucket in buckets]
-    for txn in txns:
+    for txn in snapshot.transactions:
         if not buckets or txn.date < buckets[0].start or txn.date > buckets[-1].end:
             continue
         bucket_index = bisect_right(starts, txn.date) - 1
@@ -575,7 +589,7 @@ def _overview(
                 expenses[bucket_index] += value
     for converter in converters:
         warnings.update(converter.warnings)
-    income_expenses = [
+    buckets_out = [
         {
             "label": bucket.label,
             "start": bucket.start.isoformat(),
@@ -586,42 +600,59 @@ def _overview(
         }
         for i, bucket in enumerate(buckets)
     ]
-    return {
-        "net_worth": net_worth,
-        "income_expenses": income_expenses,
-        "warnings": [w.as_dict() for w in warnings.values()],
-    }
+    return buckets_out, warnings
 
 
 def dashboard(
     snapshot: Snapshot,
     widgets: list[WidgetConfig],
     *,
-    period: str,
-    granularity: str | None,
+    nw_period: str,
+    nw_granularity: str | None,
+    ie_period: str,
+    ie_granularity: str | None,
     currency: str,
     as_of: date,
 ) -> dict[str, Any]:
-    effective_granularity = granularity or default_granularity(period)
+    # The two Overview charts are independent: net worth defaults to
+    # monthly points even over long periods (a line handles 60+ points
+    # fine), income vs expenses falls back to yearly bars beyond 2y.
+    effective_nw_granularity = nw_granularity or "monthly"
+    effective_ie_granularity = ie_granularity or default_granularity(ie_period)
+    net_worth, nw_warnings = _net_worth(
+        snapshot,
+        period=nw_period,
+        granularity=effective_nw_granularity,
+        currency=currency,
+        as_of=as_of,
+    )
+    income_expenses, ie_warnings = _income_expenses(
+        snapshot,
+        period=ie_period,
+        granularity=effective_ie_granularity,
+        currency=currency,
+        as_of=as_of,
+    )
+    warnings = {**nw_warnings, **ie_warnings}
     return {
         "snapshot_id": snapshot.snapshot_id,
         "currency": currency,
         "as_of": as_of.isoformat(),
-        "period": period,
-        "granularity": effective_granularity,
-        "overview": _overview(
-            snapshot,
-            period=period,
-            granularity=effective_granularity,
-            currency=currency,
-            as_of=as_of,
-        ),
+        "nw_period": nw_period,
+        "nw_granularity": effective_nw_granularity,
+        "ie_period": ie_period,
+        "ie_granularity": effective_ie_granularity,
+        "overview": {
+            "net_worth": net_worth,
+            "income_expenses": income_expenses,
+            "warnings": [w.as_dict() for w in warnings.values()],
+        },
         "widgets": [
             _compute_widget(
                 widget,
                 snapshot,
-                period=period,
-                granularity=effective_granularity,
+                period=_WIDGET_DEFAULT_PERIOD,
+                granularity=_WIDGET_DEFAULT_GRANULARITY,
                 currency=currency,
                 as_of=as_of,
             )

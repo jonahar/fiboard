@@ -83,7 +83,44 @@
         "operationId": "get_dashboard_api_v1_dashboard_get",
         "parameters": [
           {
-            "name": "period",
+            "name": "nw_period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "6m",
+                "12m",
+                "2y",
+                "5y",
+                "all"
+              ],
+              "type": "string",
+              "default": "5y",
+              "title": "Nw Period"
+            }
+          },
+          {
+            "name": "nw_granularity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "monthly",
+                    "yearly"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Nw Granularity"
+            }
+          },
+          {
+            "name": "ie_period",
             "in": "query",
             "required": false,
             "schema": {
@@ -96,11 +133,11 @@
               ],
               "type": "string",
               "default": "12m",
-              "title": "Period"
+              "title": "Ie Period"
             }
           },
           {
-            "name": "granularity",
+            "name": "ie_granularity",
             "in": "query",
             "required": false,
             "schema": {
@@ -108,7 +145,6 @@
                 {
                   "enum": [
                     "monthly",
-                    "quarterly",
                     "yearly"
                   ],
                   "type": "string"
@@ -117,7 +153,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Granularity"
+              "title": "Ie Granularity"
             }
           },
           {
@@ -1094,13 +1130,21 @@
             "type": "string",
             "title": "As Of"
           },
-          "period": {
+          "nw_period": {
             "type": "string",
-            "title": "Period"
+            "title": "Nw Period"
           },
-          "granularity": {
+          "nw_granularity": {
             "type": "string",
-            "title": "Granularity"
+            "title": "Nw Granularity"
+          },
+          "ie_period": {
+            "type": "string",
+            "title": "Ie Period"
+          },
+          "ie_granularity": {
+            "type": "string",
+            "title": "Ie Granularity"
           },
           "overview": {
             "$ref": "#/components/schemas/OverviewModel"
@@ -1118,8 +1162,10 @@
           "snapshot_id",
           "currency",
           "as_of",
-          "period",
-          "granularity",
+          "nw_period",
+          "nw_granularity",
+          "ie_period",
+          "ie_granularity",
           "overview",
           "widgets"
         ],

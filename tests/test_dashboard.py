@@ -24,8 +24,10 @@ def run(snap, widgets, **kwargs):
     return dashboard(
         snap,
         widgets,
-        period=kwargs.pop("period", "all"),
-        granularity=kwargs.pop("granularity", "monthly"),
+        nw_period=kwargs.pop("nw_period", "all"),
+        nw_granularity=kwargs.pop("nw_granularity", "monthly"),
+        ie_period=kwargs.pop("ie_period", "all"),
+        ie_granularity=kwargs.pop("ie_granularity", "monthly"),
         currency="USD",
         as_of=AS_OF,
         **kwargs,
@@ -207,9 +209,32 @@ def test_buckets_period_and_granularity():
     buckets = make_buckets("12m", "monthly", date(2026, 12, 21), None)
     assert len(buckets) == 12
     assert buckets[-1].end == date(2026, 12, 21)
-    quarterly = make_buckets("5y", "quarterly", date(2026, 12, 21), None)
-    assert len(quarterly) == 20
-    assert quarterly[-1].label == "2026 Q4"
+    yearly = make_buckets("5y", "yearly", date(2026, 12, 21), None)
+    assert len(yearly) == 5
+    assert yearly[-1].label == "2026"
+
+
+def test_overview_charts_have_independent_periods(snap):
+    body = run(
+        snap, [], nw_period="6m", ie_period="all", ie_granularity="yearly"
+    )
+    assert len(body["overview"]["net_worth"]) == 6
+    assert [b["label"] for b in body["overview"]["income_expenses"]] == ["2024"]
+    assert body["nw_period"] == "6m"
+    assert body["ie_granularity"] == "yearly"
+
+
+def test_overview_granularity_defaults(snap):
+    # Net worth stays monthly over long periods; income vs expenses
+    # falls back to yearly bars beyond 2y.
+    body = run(
+        snap, [], nw_period="5y", nw_granularity=None, ie_period="5y", ie_granularity=None
+    )
+    assert body["nw_granularity"] == "monthly"
+    assert len(body["overview"]["net_worth"]) == 60
+    assert body["ie_granularity"] == "yearly"
+    # Calendar-aligned yearly buckets: Apr 2019..Mar 2024 spans 6 years.
+    assert len(body["overview"]["income_expenses"]) == 6
 
 
 def test_invalid_widget_config_is_diagnostic_and_error_card(tmp_path):
@@ -240,7 +265,7 @@ def test_invalid_widget_config_is_diagnostic_and_error_card(tmp_path):
     client = TestClient(create_app(LedgerService(ledger)))
     response = client.get(
         "/api/v1/dashboard",
-        params={"period": "all", "granularity": "monthly", "as_of": "2024-03-31"},
+        params={"nw_period": "all", "ie_period": "all", "as_of": "2024-03-31"},
     )
     assert response.status_code == 200
     body = response.json()
@@ -257,8 +282,11 @@ def test_dashboard_endpoint_defaults(tmp_path):
     ledger.write_text((FIXTURES / "dashboard.beancount").read_text())
     client = TestClient(create_app(LedgerService(ledger)))
     body = client.get("/api/v1/dashboard", params={"as_of": "2024-03-31"}).json()
-    assert body["period"] == "12m"
-    assert body["granularity"] == "monthly"
+    assert body["nw_period"] == "5y"
+    assert body["nw_granularity"] == "monthly"
+    assert body["ie_period"] == "12m"
+    assert body["ie_granularity"] == "monthly"
     assert body["currency"] == "USD"
     assert body["widgets"] == []
-    assert len(body["overview"]["net_worth"]) == 12
+    assert len(body["overview"]["net_worth"]) == 60
+    assert len(body["overview"]["income_expenses"]) == 12

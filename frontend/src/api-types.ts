@@ -328,10 +328,14 @@ export interface components {
             currency: string;
             /** As Of */
             as_of: string;
-            /** Period */
-            period: string;
-            /** Granularity */
-            granularity: string;
+            /** Nw Period */
+            nw_period: string;
+            /** Nw Granularity */
+            nw_granularity: string;
+            /** Ie Period */
+            ie_period: string;
+            /** Ie Granularity */
+            ie_granularity: string;
             overview: components["schemas"]["OverviewModel"];
             /** Widgets */
             widgets: components["schemas"]["WidgetModel"][];
@@ -818,8 +822,10 @@ export interface operations {
     get_dashboard_api_v1_dashboard_get: {
         parameters: {
             query?: {
-                period?: "6m" | "12m" | "2y" | "5y" | "all";
-                granularity?: ("monthly" | "quarterly" | "yearly") | null;
+                nw_period?: "6m" | "12m" | "2y" | "5y" | "all";
+                nw_granularity?: ("monthly" | "yearly") | null;
+                ie_period?: "6m" | "12m" | "2y" | "5y" | "all";
+                ie_granularity?: ("monthly" | "yearly") | null;
                 currency?: string | null;
                 as_of?: string | null;
             };

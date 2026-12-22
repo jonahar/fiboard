@@ -75,8 +75,8 @@ excluded and flagged incomplete, never silently zeroed).
   the page currency for this widget.
 - `tags`, `commodities` — optional selection filters.
 - `range` (`6m|12m|2y|5y|all`), `granularity`
-  (`monthly|quarterly|yearly`), `measure` (`balance|flow`) — for
-  `series`/`bars`; range and granularity default to the page controls.
+  (`monthly|yearly`), `measure` (`balance|flow`) — for
+  `series`/`bars`; range defaults to `12m`, granularity to `monthly`.
 
 Invalid widget config (unknown field/type/source, wrong types) is a
 config diagnostic on the Diagnostics page, and that widget renders as

@@ -1,4 +1,10 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   Link,
   Outlet,
@@ -38,8 +44,10 @@ interface ReportSearch {
   preset?: string;
 }
 interface DashboardSearch {
-  period?: string;
-  granularity?: string;
+  nw_period?: string;
+  nw_granularity?: string;
+  ie_period?: string;
+  ie_granularity?: string;
   currency?: string;
   as_of?: string;
 }
@@ -1642,7 +1650,7 @@ function Segmented({
   onChange,
   label,
 }: {
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; title?: string }[];
   value: string;
   onChange: (value: string) => void;
   label: string;
@@ -1654,6 +1662,8 @@ function Segmented({
           key={option.value}
           onClick={() => onChange(option.value)}
           aria-pressed={value === option.value}
+          aria-label={option.title}
+          title={option.title}
           className={`rounded-full px-3 py-1 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
             value === option.value
               ? "cursor-default bg-accent-soft font-medium text-accent shadow-sm"
@@ -1754,28 +1764,87 @@ function WidgetCard({ widget }: { widget: DashboardWidget }) {
   );
 }
 
+const PERIOD_OPTIONS = [
+  { value: "6m", label: "6M" },
+  { value: "12m", label: "12M" },
+  { value: "2y", label: "2Y" },
+  { value: "5y", label: "5Y" },
+  { value: "all", label: "All" },
+];
+const GRANULARITY_OPTIONS = [
+  { value: "monthly", label: "M", title: "Monthly" },
+  { value: "yearly", label: "Y", title: "Yearly" },
+];
+
+function OverviewCard({
+  title,
+  period,
+  granularity,
+  onPeriod,
+  onGranularity,
+  children,
+}: {
+  title: string;
+  period: string;
+  granularity: string;
+  onPeriod: (value: string) => void;
+  onGranularity: (value: string) => void;
+  children: ReactNode;
+}) {
+  return (
+    <Card>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">{title}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented
+            label={`${title} period`}
+            value={period}
+            onChange={onPeriod}
+            options={PERIOD_OPTIONS}
+          />
+          <Segmented
+            label={`${title} granularity`}
+            value={granularity}
+            onChange={onGranularity}
+            options={GRANULARITY_OPTIONS}
+          />
+        </div>
+      </div>
+      {children}
+    </Card>
+  );
+}
+
 function DashboardPage() {
   const search = dashboardRoute.useSearch();
   const navigate = useNavigate({ from: dashboardRoute.fullPath });
   const status = useStatus();
-  const period = search.period ?? "12m";
+  const nwPeriod = search.nw_period ?? "5y";
+  const iePeriod = search.ie_period ?? "12m";
   const currency = search.currency ?? status?.default_currency;
   const query = useQuery({
     queryKey: ["dashboard", search, status?.snapshot_id],
     queryFn: () =>
       api.dashboard({
-        period,
-        granularity: search.granularity,
+        nw_period: nwPeriod,
+        nw_granularity: search.nw_granularity,
+        ie_period: iePeriod,
+        ie_granularity: search.ie_granularity,
         currency,
         as_of: search.as_of,
       }),
     enabled: !!status,
+    // Keep the charts (and their header controls) mounted while a
+    // period/granularity change refetches.
+    placeholderData: keepPreviousData,
   });
   const data = query.data;
-  const granularity =
-    search.granularity ??
-    data?.granularity ??
-    (period === "5y" || period === "all" ? "quarterly" : "monthly");
+  // Effective granularity mirrors the backend defaults, so the
+  // segmented control shows the right selection before data loads.
+  const nwGranularity = search.nw_granularity ?? "monthly";
+  const ieGranularity =
+    search.ie_granularity ??
+    (iePeriod === "5y" || iePeriod === "all" ? "yearly" : "monthly");
   const patch = (p: DashboardSearch) =>
     void navigate({ search: (s) => ({ ...s, ...p }) });
   const inputClass =
@@ -1790,28 +1859,6 @@ function DashboardPage() {
     <>
       <h1 className="mb-4 text-xl font-semibold">Dashboard</h1>
       <div className="mb-6 flex flex-wrap items-center gap-2">
-        <Segmented
-          label="Period"
-          value={period}
-          onChange={(value) => patch({ period: value })}
-          options={[
-            { value: "6m", label: "6M" },
-            { value: "12m", label: "12M" },
-            { value: "2y", label: "2Y" },
-            { value: "5y", label: "5Y" },
-            { value: "all", label: "All" },
-          ]}
-        />
-        <Segmented
-          label="Granularity"
-          value={granularity}
-          onChange={(value) => patch({ granularity: value })}
-          options={[
-            { value: "monthly", label: "Monthly" },
-            { value: "quarterly", label: "Quarterly" },
-            { value: "yearly", label: "Yearly" },
-          ]}
-        />
         <CurrencyCombobox
           value={currency ?? ""}
           currencies={status?.conversion_currencies ?? [currency ?? ""]}
@@ -1849,8 +1896,13 @@ function DashboardPage() {
             </div>
           )}
           <div className="flex flex-col gap-3">
-            <Card>
-              <h3 className="mb-3 font-semibold">Net worth</h3>
+            <OverviewCard
+              title="Net worth"
+              period={nwPeriod}
+              granularity={nwGranularity}
+              onPeriod={(value) => patch({ nw_period: value })}
+              onGranularity={(value) => patch({ nw_granularity: value })}
+            >
               <LineChart
                 currency={data.currency}
                 series={[
@@ -1872,9 +1924,14 @@ function DashboardPage() {
                   },
                 ]}
               />
-            </Card>
-            <Card>
-              <h3 className="mb-3 font-semibold">Income vs expenses</h3>
+            </OverviewCard>
+            <OverviewCard
+              title="Income vs expenses"
+              period={iePeriod}
+              granularity={ieGranularity}
+              onPeriod={(value) => patch({ ie_period: value })}
+              onGranularity={(value) => patch({ ie_granularity: value })}
+            >
               <GroupedBars
                 currency={data.currency}
                 buckets={data.overview.income_expenses.map((b) => ({
@@ -1886,7 +1943,7 @@ function DashboardPage() {
                   ],
                 }))}
               />
-            </Card>
+            </OverviewCard>
           </div>
           <h2 className="mb-3 mt-8 text-sm font-semibold uppercase tracking-wide text-muted">
             Custom
