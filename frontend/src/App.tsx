@@ -670,7 +670,6 @@ function ReportControls({
   dateField,
   showConversion = true,
   conversionModes = ["market", "cost", "units"],
-  showSort = false,
   children,
 }: {
   search: ReportSearch;
@@ -678,7 +677,6 @@ function ReportControls({
   dateField: "as_of" | "range";
   showConversion?: boolean;
   conversionModes?: Conversion[];
-  showSort?: boolean;
   children?: ReactNode;
 }) {
   const status = useStatus();
@@ -744,38 +742,46 @@ function ReportControls({
           </label>
         </>
       )}
-      {showSort && (
-        <div
-          className="flex rounded-full bg-card p-1 ring-1 ring-line"
-          role="group"
-          aria-label="Sort accounts"
-        >
-          {(
-            [
-              ["name", "Name", "Sort by account name"],
-              ["amount-desc", "Amount ↓", "Sort by amount, largest first"],
-              ["amount-asc", "Amount ↑", "Sort by amount, smallest first"],
-            ] as [TreeSort, string, string][]
-          ).map(([value, label, title]) => (
-            <button
-              key={value}
-              title={title}
-              aria-pressed={parseTreeSort(search.sort) === value}
-              onClick={() =>
-                onChange({ sort: value === "name" ? undefined : value })
-              }
-              className={`rounded-full px-3 py-1 text-sm transition ${
-                parseTreeSort(search.sort) === value
-                  ? "bg-accent-soft font-medium text-accent"
-                  : "text-muted"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
       {children}
+    </div>
+  );
+}
+
+/** Segmented Name | Amount ↓ | Amount ↑ control for account trees. */
+function TreeSortControl({
+  value,
+  onChange,
+}: {
+  value: TreeSort;
+  onChange: (sort: TreeSort) => void;
+}) {
+  return (
+    <div
+      className="flex rounded-full bg-card p-1 ring-1 ring-line"
+      role="group"
+      aria-label="Sort accounts"
+    >
+      {(
+        [
+          ["name", "Name", "Sort by account name"],
+          ["amount-desc", "Amount ↓", "Sort by amount, largest first"],
+          ["amount-asc", "Amount ↑", "Sort by amount, smallest first"],
+        ] as [TreeSort, string, string][]
+      ).map(([option, label, title]) => (
+        <button
+          key={option}
+          title={title}
+          aria-pressed={value === option}
+          onClick={() => onChange(option)}
+          className={`rounded-full px-3 py-1 text-sm transition ${
+            value === option
+              ? "bg-accent-soft font-medium text-accent"
+              : "text-muted"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -884,15 +890,21 @@ function collectParents(nodes: TreeNode[], into: string[] = []): string[] {
   return into;
 }
 
-/** Report sections with shared collapse state and Expand/Collapse all. */
+/** Report sections with shared collapse state and Expand/Collapse all.
+ * When sort props are given, the sort control sits left on the same
+ * row, right above the lists. */
 function AccountSections({
   sections,
   children,
   journalSearch,
+  sort,
+  onSortChange,
 }: {
   sections: TreeNode[];
   children?: ReactNode;
   journalSearch?: JournalSearch;
+  sort?: TreeSort;
+  onSortChange?: (sort: TreeSort) => void;
 }) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const toggle = (account: string) =>
@@ -906,16 +918,23 @@ function AccountSections({
     "rounded-full bg-card px-3 py-1 text-xs text-muted ring-1 ring-line transition hover:text-accent";
   return (
     <>
-      <div className="mb-2 flex justify-end gap-1.5">
-        <button className={controlClass} onClick={() => setCollapsed(new Set())}>
-          Expand all
-        </button>
-        <button
-          className={controlClass}
-          onClick={() => setCollapsed(new Set(collectParents(sections)))}
-        >
-          Collapse all
-        </button>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+        {sort !== undefined && onSortChange ? (
+          <TreeSortControl value={sort} onChange={onSortChange} />
+        ) : (
+          <span />
+        )}
+        <div className="flex gap-1.5">
+          <button className={controlClass} onClick={() => setCollapsed(new Set())}>
+            Expand all
+          </button>
+          <button
+            className={controlClass}
+            onClick={() => setCollapsed(new Set(collectParents(sections)))}
+          >
+            Collapse all
+          </button>
+        </div>
       </div>
       <div className="grid items-start gap-3 lg:grid-cols-2">
         {sections.map((section) => (
@@ -957,7 +976,6 @@ function BalanceSheetPage() {
       <ReportControls
         search={search}
         dateField="as_of"
-        showSort
         onChange={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }) })}
       />
       {query.isLoading && <p className="text-muted">Loading…</p>}
@@ -974,7 +992,15 @@ function BalanceSheetPage() {
               currency={data.currency}
             />
           </div>
-          <AccountSections sections={sortSections(data.sections, parseTreeSort(search.sort))}>
+          <AccountSections
+            sections={sortSections(data.sections, parseTreeSort(search.sort))}
+            sort={parseTreeSort(search.sort)}
+            onSortChange={(sort) =>
+              void navigate({
+                search: (s) => ({ ...s, sort: sort === "name" ? undefined : sort }),
+              })
+            }
+          >
             <Card>
               <div className="flex items-baseline justify-between py-[3px] text-sm leading-5">
                 <span className="font-semibold">Net income (to date)</span>
@@ -1644,7 +1670,6 @@ function IncomeStatementPage() {
         search={{ ...search, conversion, from: range.from, to: range.to }}
         dateField="range"
         conversionModes={["market", "units"]}
-        showSort
         onChange={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }) })}
       >
         <FuzzyAutocomplete
@@ -1687,6 +1712,12 @@ function IncomeStatementPage() {
           <AccountSections
             sections={sortSections(data.sections, parseTreeSort(search.sort))}
             journalSearch={{ tag: search.tag, from: range.from, to: range.to }}
+            sort={parseTreeSort(search.sort)}
+            onSortChange={(sort) =>
+              void navigate({
+                search: (s) => ({ ...s, sort: sort === "name" ? undefined : sort }),
+              })
+            }
           />
         </>
       )}
