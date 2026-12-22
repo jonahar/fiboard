@@ -1,6 +1,6 @@
 # Extensions
 
-Beanlens grows in tiers. **Tier 1 (declarative dashboards) is
+FiBoard grows in tiers. **Tier 1 (declarative dashboards) is
 implemented**; Tiers 2–3 are design drafts. The seams below are what
 the current code deliberately keeps open so later tiers need no rewrite.
 
@@ -12,8 +12,8 @@ the current code deliberately keeps open so later tiers need no rewrite.
   next to it always describe the same ledger snapshot.
 - **Design tokens** (CSS variables in `frontend/src/index.css`): extension
   UI inherits the Calm theme instead of hard-coding colors.
-- **Settings schema**: `beanlens.toml` validation is centralized in
-  `beanlens.config`; extension settings will live under
+- **Settings schema**: `fiboard.toml` validation is centralized in
+  `fiboard.config`; extension settings will live under
   `[extensions.<name>]` tables validated the same way.
 - **Nav registry**: the shell's navigation is a data list, ready for
   extension-registered pages.
@@ -21,7 +21,7 @@ the current code deliberately keeps open so later tiers need no rewrite.
 ## Tier 1: declarative dashboards (implemented)
 
 The Dashboard page has a built-in Overview (net worth market vs. book,
-income vs. expenses) and a Custom section declared in `beanlens.toml`
+income vs. expenses) and a Custom section declared in `fiboard.toml`
 as `[[dashboard.widgets]]`. No code: each widget is a *selection*, a
 *grouping*, and a *chart form*, computed by the backend from the same
 snapshot and conversion semantics as the reports (missing prices are
@@ -104,7 +104,7 @@ vocabulary grows only when a real use case demands it.
 ## Trust model
 
 Locally installed extensions are trusted code, exactly like Beancount and
-Fava plugins today. Beanlens will not claim sandboxing it does not
+Fava plugins today. FiBoard will not claim sandboxing it does not
 provide; each tier will state explicitly which isolation it gets.
 Tier 1 runs no user code at all.
 
@@ -114,7 +114,7 @@ Tier 1 runs no user code at all.
 [extension]
 name = "budget"
 version = "0.1.0"
-beanlens_api = ">=1,<2"
+fiboard_api = ">=1,<2"
 capabilities = ["read-snapshot", "page", "panel"]
 
 [extension.settings]

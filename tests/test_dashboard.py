@@ -5,11 +5,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from beanlens.app import create_app
-from beanlens.config import WidgetConfig, WidgetGroup, load_config
-from beanlens.core import load_snapshot
-from beanlens.dashboard import account_matches, dashboard, make_buckets
-from beanlens.service import LedgerService
+from fiboard.app import create_app
+from fiboard.config import WidgetConfig, WidgetGroup, load_config
+from fiboard.core import load_snapshot
+from fiboard.dashboard import account_matches, dashboard, make_buckets
+from fiboard.service import LedgerService
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 AS_OF = date(2024, 3, 31)
@@ -215,7 +215,7 @@ def test_buckets_period_and_granularity():
 def test_invalid_widget_config_is_diagnostic_and_error_card(tmp_path):
     ledger = tmp_path / "main.beancount"
     ledger.write_text((FIXTURES / "dashboard.beancount").read_text())
-    (tmp_path / "beanlens.toml").write_text(
+    (tmp_path / "fiboard.toml").write_text(
         """
         default_page = "dashboard"
 

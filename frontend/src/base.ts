@@ -1,13 +1,13 @@
-/** Base path when Beanlens is mounted under a reverse-proxy sub-path.
+/** Base path when FiBoard is mounted under a reverse-proxy sub-path.
  *
- * The server injects `window.__BEANLENS_BASE__` into index.html when it
+ * The server injects `window.__FIBOARD_BASE__` into index.html when it
  * runs with --prefix; without a prefix nothing is injected and the base
  * is "" (app at the origin root).
  */
 
 declare global {
   interface Window {
-    __BEANLENS_BASE__?: unknown;
+    __FIBOARD_BASE__?: unknown;
   }
 }
 
@@ -26,7 +26,7 @@ export function normalizeBase(raw: unknown): string {
 }
 
 export function basePath(): string {
-  return typeof window === "undefined" ? "" : normalizeBase(window.__BEANLENS_BASE__);
+  return typeof window === "undefined" ? "" : normalizeBase(window.__FIBOARD_BASE__);
 }
 
 /** Prefix an absolute app path ("/api/...") with the base path. */

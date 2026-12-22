@@ -4,9 +4,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from beanlens.app import create_app
-from beanlens.core import commodities, commodity_detail, load_snapshot
-from beanlens.service import LedgerService
+from fiboard.app import create_app
+from fiboard.core import commodities, commodity_detail, load_snapshot
+from fiboard.service import LedgerService
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 

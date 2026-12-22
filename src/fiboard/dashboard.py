@@ -1,6 +1,6 @@
 """Dashboard computation: built-in Overview + Tier 1 declarative widgets.
 
-Semantics match the rest of Beanlens: conversion via core.Converter
+Semantics match the rest of FiBoard: conversion via core.Converter
 (latest price on or before the valuation date, cross-rates allowed),
 unconvertible amounts excluded and flagged incomplete, never silently
 zeroed. Money leaves as decimal strings.

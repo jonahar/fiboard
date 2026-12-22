@@ -1,4 +1,4 @@
-"""Sidecar `beanlens.toml` settings and declarative dashboard widgets.
+"""Sidecar `fiboard.toml` settings and declarative dashboard widgets.
 
 Supported top-level keys: the three settings below plus a `[dashboard]`
 table holding `[[dashboard.widgets]]` (Tier 1 declarative dashboards;
@@ -113,7 +113,7 @@ class ConfigResult:
 def discover_config(ledger_path: Path, override: Path | None) -> Path | None:
     if override is not None:
         return override
-    candidate = ledger_path.parent / "beanlens.toml"
+    candidate = ledger_path.parent / "fiboard.toml"
     return candidate if candidate.exists() else None
 
 

@@ -3,7 +3,7 @@ name: Release
 # Publishes to PyPI via Trusted Publishing (OIDC) when a version tag is
 # pushed. The same tag also publishes the Docker image (see docker.yml).
 # The PyPI project must have a trusted/pending publisher registered for:
-# owner jonahar, repository beanlens, workflow release.yml, environment pypi.
+# owner jonahar, repository fiboard, workflow release.yml, environment pypi.
 
 on:
   push:
@@ -63,8 +63,8 @@ jobs:
           import zipfile
 
           def has_frontend(names):
-              return any(n.endswith("beanlens/static/index.html") for n in names) and any(
-                  "beanlens/static/assets/" in n for n in names
+              return any(n.endswith("fiboard/static/index.html") for n in names) and any(
+                  "fiboard/static/assets/" in n for n in names
               )
 
           wheels = glob.glob("dist/*.whl")
@@ -72,10 +72,10 @@ jobs:
           if len(wheels) != 1 or len(sdists) != 1:
               sys.exit(f"Expected one wheel and one sdist, got {wheels} {sdists}")
           if not has_frontend(zipfile.ZipFile(wheels[0]).namelist()):
-              sys.exit(f"{wheels[0]} is missing beanlens/static/")
+              sys.exit(f"{wheels[0]} is missing fiboard/static/")
           with tarfile.open(sdists[0]) as tf:
               if not has_frontend(tf.getnames()):
-                  sys.exit(f"{sdists[0]} is missing beanlens/static/")
+                  sys.exit(f"{sdists[0]} is missing fiboard/static/")
           print("Wheel and sdist both contain the bundled frontend")
           EOF
 

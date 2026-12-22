@@ -6,7 +6,7 @@ cd frontend
 [ -d node_modules ] || npm install
 npm run build
 cd ..
-rm -rf src/beanlens/static
-mkdir -p src/beanlens/static
-cp -r frontend/dist/* src/beanlens/static/
-echo "Frontend bundled into src/beanlens/static/"
+rm -rf src/fiboard/static
+mkdir -p src/fiboard/static
+cp -r frontend/dist/* src/fiboard/static/
+echo "Frontend bundled into src/fiboard/static/"

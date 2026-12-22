@@ -177,7 +177,7 @@ function Shell() {
   const sidebar = (
     <div className="flex h-full flex-col px-4 py-5">
       <div className="px-2">
-        <div className="text-2xl font-semibold tracking-tight">Beanlens</div>
+        <div className="text-2xl font-semibold tracking-tight">FiBoard</div>
         <div className="mt-0.5 truncate text-sm text-muted" title={status?.title}>
           {status?.title ?? "loading…"}
         </div>
@@ -251,7 +251,7 @@ function Shell() {
                 />
               </svg>
             </button>
-            <span className="text-xl font-semibold tracking-tight">Beanlens</span>
+            <span className="text-xl font-semibold tracking-tight">FiBoard</span>
             <span className="truncate text-sm text-muted">{status?.title ?? ""}</span>
             <span className="ml-auto">
               <DiagnosticsBadge />
@@ -274,7 +274,7 @@ function Shell() {
               <Outlet />
             </main>
             <footer className="mt-12 text-center text-xs text-muted">
-              Beanlens never modifies your ledger
+              FiBoard never modifies your ledger
             </footer>
           </div>
         </div>
@@ -1667,7 +1667,7 @@ function Segmented({
   );
 }
 
-const DASHBOARD_STARTER = `# Add your own charts in beanlens.toml, next to your ledger:
+const DASHBOARD_STARTER = `# Add your own charts in fiboard.toml, next to your ledger:
 [[dashboard.widgets]]
 type = "allocation"
 title = "By category"
@@ -1895,7 +1895,7 @@ function DashboardPage() {
             <Card>
               <p className="mb-3 text-sm text-muted">
                 No custom charts yet. Declare your own breakdowns in{" "}
-                <code className="font-mono text-[13px]">beanlens.toml</code> next to your
+                <code className="font-mono text-[13px]">fiboard.toml</code> next to your
                 ledger — grouping can follow your account structure or metadata you
                 annotate in the ledger:
               </p>

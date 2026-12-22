@@ -46,7 +46,7 @@ def normalize_prefix(raw: str | None) -> str:
     """Normalize a reverse-proxy sub-path prefix.
 
     "" (or "/") means no prefix. Otherwise the result has a leading
-    slash and no trailing slash, e.g. "/beanlens" or "/apps/beanlens".
+    slash and no trailing slash, e.g. "/fiboard" or "/apps/fiboard".
     Raises ValueError for anything that is not a plain URL path.
     """
     if raw is None:
@@ -64,7 +64,7 @@ def normalize_prefix(raw: str | None) -> str:
     ):
         raise ValueError(
             f"invalid --prefix {raw!r}: expected a plain URL path like "
-            "/beanlens (letters, digits, '-', '_', '.', '~' per segment; "
+            "/fiboard (letters, digits, '-', '_', '.', '~' per segment; "
             "no spaces, query string, or '..')"
         )
     return prefix
@@ -80,7 +80,7 @@ class AuthSeamMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):  # type: ignore[no-untyped-def]
         response = await call_next(request)
-        response.headers["X-Beanlens-Auth"] = "disabled-local"
+        response.headers["X-FiBoard-Auth"] = "disabled-local"
         return response
 
 
@@ -95,11 +95,11 @@ def is_localhost(host: str) -> bool:
 
 def create_app(service: LedgerService, prefix: str = "") -> FastAPI:
     # With a prefix, the whole app (API, SPA, assets, redirects) lives
-    # under it, so an authenticating reverse proxy can mount Beanlens on
+    # under it, so an authenticating reverse proxy can mount FiBoard on
     # a sub-path of a shared origin and forward the path unchanged.
     prefix = normalize_prefix(prefix)
     app = FastAPI(
-        title="Beanlens API",
+        title="FiBoard API",
         version=__version__,
         docs_url=f"{prefix}/docs",
         redoc_url=f"{prefix}/redoc",
@@ -271,7 +271,7 @@ def create_app(service: LedgerService, prefix: str = "") -> FastAPI:
             # the prefix; the bundle itself is prefix-agnostic.
             html = index.read_text(encoding="utf-8")
             html = html.replace('="/assets/', f'="{prefix}/assets/')
-            injection = f"<script>window.__BEANLENS_BASE__={json.dumps(prefix)};</script>"
+            injection = f"<script>window.__FIBOARD_BASE__={json.dumps(prefix)};</script>"
             html = html.replace("</head>", f"{injection}</head>", 1)
             return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
@@ -293,7 +293,7 @@ def create_app(service: LedgerService, prefix: str = "") -> FastAPI:
         def api_root() -> JSONResponse:
             return JSONResponse(
                 {
-                    "beanlens": __version__,
+                    "fiboard": __version__,
                     "message": "Frontend not built. Run ./scripts/build-frontend.sh "
                     "or use the Vite dev server.",
                     "api": f"{prefix}/api/v1/status",

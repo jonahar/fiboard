@@ -2,8 +2,8 @@
 import json
 from pathlib import Path
 
-from beanlens.app import create_app
-from beanlens.service import LedgerService
+from fiboard.app import create_app
+from fiboard.service import LedgerService
 
 service = LedgerService(Path("fixtures/minimal.beancount"))
 schema = create_app(service).openapi()

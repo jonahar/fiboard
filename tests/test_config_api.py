@@ -3,9 +3,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from beanlens.app import create_app
-from beanlens.config import load_config
-from beanlens.service import LedgerService
+from fiboard.app import create_app
+from fiboard.config import load_config
+from fiboard.service import LedgerService
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 
@@ -62,7 +62,7 @@ def test_config_defaults_and_overrides(tmp_path):
     assert result.errors == []
     assert result.settings.default_page == "dashboard"
 
-    (tmp_path / "beanlens.toml").write_text(
+    (tmp_path / "fiboard.toml").write_text(
         'default_page = "journal"\nshow_closed_accounts = true\n'
     )
     result = load_config(ledger)
@@ -74,7 +74,7 @@ def test_config_defaults_and_overrides(tmp_path):
 def test_config_invalid_is_diagnostic(tmp_path):
     ledger = tmp_path / "main.beancount"
     ledger.write_text('option "operating_currency" "USD"\n')
-    (tmp_path / "beanlens.toml").write_text(
+    (tmp_path / "fiboard.toml").write_text(
         'default_page = "nope"\nunknown_key = 1\nshow_zero_balance_accounts = "yes"\n'
     )
     result = load_config(ledger)
@@ -91,7 +91,7 @@ def test_root_redirects_to_default_page(client):
 def test_root_redirects_to_configured_page(tmp_path):
     ledger = tmp_path / "main.beancount"
     ledger.write_text('option "operating_currency" "USD"\n')
-    (tmp_path / "beanlens.toml").write_text('default_page = "journal"\n')
+    (tmp_path / "fiboard.toml").write_text('default_page = "journal"\n')
     client = TestClient(create_app(LedgerService(ledger)))
     response = client.get("/", follow_redirects=False)
     assert response.status_code == 307

@@ -14,30 +14,30 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 WORKDIR /build
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src/ ./src/
-COPY --from=frontend /build/frontend/dist/ ./src/beanlens/static/
+COPY --from=frontend /build/frontend/dist/ ./src/fiboard/static/
 RUN uv build --wheel --out-dir /dist
 
 # --- Stage 3: runtime -------------------------------------------------------
 FROM python:3.12-slim
-LABEL org.opencontainers.image.title="Beanlens" \
+LABEL org.opencontainers.image.title="FiBoard" \
       org.opencontainers.image.description="A modern, local-first web UI for Beancount ledgers" \
-      org.opencontainers.image.source="https://github.com/jonahar/beanlens" \
+      org.opencontainers.image.source="https://github.com/jonahar/fiboard" \
       org.opencontainers.image.licenses="MIT"
 
-RUN useradd --create-home --uid 10001 beanlens
+RUN useradd --create-home --uid 10001 fiboard
 COPY --from=wheel /dist/*.whl /tmp/
 RUN pip install --no-cache-dir /tmp/*.whl && rm /tmp/*.whl
 
-USER beanlens
+USER fiboard
 EXPOSE 8765
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/', timeout=4)"
 
-# Inside the container Beanlens binds all interfaces so the published port
+# Inside the container FiBoard binds all interfaces so the published port
 # can reach it; exposure is controlled by how you publish the port on the
 # host (bind it to 127.0.0.1 and/or put an authenticating reverse proxy in
-# front — Beanlens has no login yet). Extra CLI flags and the ledger path
+# front — FiBoard has no login yet). Extra CLI flags and the ledger path
 # are passed as container arguments, e.g.:
-#   docker run ... ghcr.io/jonahar/beanlens --prefix /beanlens /ledger/main.beancount
-ENTRYPOINT ["beanlens", "--host", "0.0.0.0", "--allow-insecure-remote"]
+#   docker run ... ghcr.io/jonahar/fiboard --prefix /fiboard /ledger/main.beancount
+ENTRYPOINT ["fiboard", "--host", "0.0.0.0", "--allow-insecure-remote"]
 CMD ["/ledger/ledger.beancount"]

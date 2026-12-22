@@ -296,7 +296,7 @@ class Snapshot:
                     f'Plugin "{plugin.group(1)}" could not be imported and '
                     "was skipped, so these reports may differ from the full "
                     "ledger. If the plugin lives outside the ledger's "
-                    "directory, restart Beanlens with --python-path "
+                    "directory, restart FiBoard with --python-path "
                     "pointing at the directory that contains it."
                 )
             result.append(

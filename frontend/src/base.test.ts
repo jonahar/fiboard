@@ -11,25 +11,25 @@ describe("normalizeBase", () => {
   });
 
   it("normalizes leading and trailing slashes", () => {
-    expect(normalizeBase("/beanlens")).toBe("/beanlens");
-    expect(normalizeBase("beanlens")).toBe("/beanlens");
-    expect(normalizeBase("/beanlens/")).toBe("/beanlens");
-    expect(normalizeBase("/apps/beanlens")).toBe("/apps/beanlens");
+    expect(normalizeBase("/fiboard")).toBe("/fiboard");
+    expect(normalizeBase("fiboard")).toBe("/fiboard");
+    expect(normalizeBase("/fiboard/")).toBe("/fiboard");
+    expect(normalizeBase("/apps/fiboard")).toBe("/apps/fiboard");
   });
 
   it("rejects anything that is not a plain path", () => {
-    expect(normalizeBase("//beanlens")).toBe("");
+    expect(normalizeBase("//fiboard")).toBe("");
     expect(normalizeBase("/a//b")).toBe("");
     expect(normalizeBase("/../etc")).toBe("");
     expect(normalizeBase("/bean lens")).toBe("");
-    expect(normalizeBase("/beanlens?x=1")).toBe("");
-    expect(normalizeBase("https://example.com/beanlens")).toBe("");
+    expect(normalizeBase("/fiboard?x=1")).toBe("");
+    expect(normalizeBase("https://example.com/fiboard")).toBe("");
   });
 });
 
 describe("withBase", () => {
   it("prefixes absolute app paths", () => {
-    expect(withBase("/api/v1/status", "/beanlens")).toBe("/beanlens/api/v1/status");
+    expect(withBase("/api/v1/status", "/fiboard")).toBe("/fiboard/api/v1/status");
     expect(withBase("/api/v1/status", "")).toBe("/api/v1/status");
   });
 });

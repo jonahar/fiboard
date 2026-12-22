@@ -1,9 +1,9 @@
-# Beanlens
+# FiBoard
 
-A modern, local-first web UI for [Beancount](https://beancount.github.io/docs/)
-ledgers.
+A modern, local-first financial dashboard and web UI for
+[Beancount](https://beancount.github.io/docs/) ledgers.
 
-Beanlens runs against a ledger file on your own machine — no accounts, no
+FiBoard runs against a ledger file on your own machine — no accounts, no
 cloud, no telemetry — and gives you a few things done well: a
 **dashboard** (net worth market vs. book, income vs. expenses, plus your
 own declarative charts), a **balance sheet**, an **income statement**,
@@ -11,9 +11,9 @@ own declarative charts), a **balance sheet**, an **income statement**,
 **commodities** (metadata, held units, latest prices, and a price-history
 chart per commodity), and a fast **journal explorer** with
 drill-down by account and tag. It is read-only: your ledger file stays the
-source of truth, and Beanlens never modifies it.
+source of truth, and FiBoard never modifies it.
 
-![Beanlens balance sheet](docs/assets/screenshot.png)
+![FiBoard balance sheet](docs/assets/screenshot.png)
 
 > **Status: early development.** The read-only MVP (dashboard, balance
 > sheet, income statement, holdings, commodities/prices, journal
@@ -22,7 +22,7 @@ source of truth, and Beanlens never modifies it.
 > below), and releases are published to PyPI (the first release is
 > pending). There is no password login yet — that is planned.
 
-## What Beanlens is / isn't
+## What FiBoard is / isn't
 
 **Is:**
 
@@ -42,7 +42,7 @@ source of truth, and Beanlens never modifies it.
   diagnostics count.
 - Linkable: date, currency, conversion mode, and journal filters live in
   the URL, so every view can be bookmarked or shared.
-- Fava-style reload: Beanlens watches your ledger files and shows a
+- Fava-style reload: FiBoard watches your ledger files and shows a
   "Ledger changed — Refresh" button when they change. It never reloads
   under you.
 
@@ -60,10 +60,10 @@ needed). The first PyPI release is pending — until it lands, use the
 from-source or Docker route below:
 
 ```bash
-uvx beanlens path/to/your-ledger.beancount
+uvx fiboard path/to/your-ledger.beancount
 # or, to install it permanently:
-pipx install beanlens
-beanlens path/to/your-ledger.beancount
+pipx install fiboard
+fiboard path/to/your-ledger.beancount
 ```
 
 Then open <http://127.0.0.1:8765>.
@@ -72,10 +72,10 @@ From source (requires Python ≥ 3.11, [uv](https://docs.astral.sh/uv/), and
 Node ≥ 20 for the one-time frontend build):
 
 ```bash
-git clone https://github.com/jonahar/beanlens.git
-cd beanlens
+git clone https://github.com/jonahar/fiboard.git
+cd fiboard
 ./scripts/build-frontend.sh   # builds the web UI into the Python package
-uv run beanlens path/to/your-ledger.beancount
+uv run fiboard path/to/your-ledger.beancount
 ```
 
 Then open <http://127.0.0.1:8765>.
@@ -83,67 +83,67 @@ Then open <http://127.0.0.1:8765>.
 Try it against the bundled example ledger:
 
 ```bash
-uv run beanlens fixtures/multi.beancount
+uv run fiboard fixtures/multi.beancount
 ```
 
 ### Ledgers with Python plugins
 
 Beancount plugins (`plugin "plugins.my_checks"`) are imported
-by name, so their package must be on Python's module search path. Beanlens
+by name, so their package must be on Python's module search path. FiBoard
 adds your ledger file's own directory automatically, which covers plugins
 sitting next to the ledger. If your plugins live elsewhere — for example a
 `plugins/` package at your ledger repo root, with the ledger in a
-subdirectory — point Beanlens at that root:
+subdirectory — point FiBoard at that root:
 
 ```bash
-uv run beanlens --python-path ~/my-ledger ~/my-ledger/ledger/main.beancount
+uv run fiboard --python-path ~/my-ledger ~/my-ledger/ledger/main.beancount
 # equivalently:
-PYTHONPATH=~/my-ledger uv run beanlens ~/my-ledger/ledger/main.beancount
+PYTHONPATH=~/my-ledger uv run fiboard ~/my-ledger/ledger/main.beancount
 ```
 
-`--python-path` is repeatable. If a plugin still fails to import, Beanlens
+`--python-path` is repeatable. If a plugin still fails to import, FiBoard
 shows the `LoadError` on the diagnostics page rather than silently
 loading without it — check the path first.
 
 ### Command-line options
 
 ```
-beanlens [--host HOST] [--port PORT] [--config PATH]
-         [--prefix /beanlens] [--python-path DIR]
+fiboard [--host HOST] [--port PORT] [--config PATH]
+         [--prefix /fiboard] [--python-path DIR]
          [--allow-insecure-remote] LEDGER
 ```
 
 - `--host` / `--port` — bind address (default `127.0.0.1:8765`).
   Binding a non-localhost interface is refused unless you pass
-  `--allow-insecure-remote`: Beanlens has no login yet, so anyone who
+  `--allow-insecure-remote`: FiBoard has no login yet, so anyone who
   can reach the port can read your ledger. Prefer a reverse proxy (see
   below).
-- `--config` — path to `beanlens.toml` (default: next to the ledger).
+- `--config` — path to `fiboard.toml` (default: next to the ledger).
 - `--prefix` — serve under a URL sub-path behind a reverse proxy.
 - `--python-path` — extra directory for plugin imports (repeatable).
 
 ## Docker
 
 An image is published to the GitHub Container Registry:
-`ghcr.io/jonahar/beanlens` (`latest` for releases, `edge` for the
+`ghcr.io/jonahar/fiboard` (`latest` for releases, `edge` for the
 current `main`). Mount your ledger directory read-only and publish the
 port on localhost:
 
 ```bash
-docker run -d --name beanlens \
+docker run -d --name fiboard \
   -p 127.0.0.1:8765:8765 \
   -v "$PWD/ledger:/ledger:ro" \
-  ghcr.io/jonahar/beanlens:latest /ledger/ledger.beancount
+  ghcr.io/jonahar/fiboard:latest /ledger/ledger.beancount
 ```
 
 Then open <http://127.0.0.1:8765>. The ledger path is the container
-argument; any Beanlens CLI flags can precede it, e.g.
-`--prefix /beanlens /ledger/main.beancount` to serve under a sub-path
-behind a reverse proxy. `beanlens.toml` is read from next to the
+argument; any FiBoard CLI flags can precede it, e.g.
+`--prefix /fiboard /ledger/main.beancount` to serve under a sub-path
+behind a reverse proxy. `fiboard.toml` is read from next to the
 ledger file inside the mount, as usual. A ready-made
 [`docker-compose.yml`](docker-compose.yml) is in the repo root.
 
-**Security:** Beanlens has no login yet. Inside the container it binds
+**Security:** FiBoard has no login yet. Inside the container it binds
 all interfaces so the published port works; what protects it is how
 you publish that port. Keep the `127.0.0.1:` host binding (or don't
 publish the port at all and let a reverse proxy on the same Docker
@@ -154,24 +154,24 @@ can read your ledger.
 
 ### Ledgers whose plugins need extra Python packages
 
-The stock image contains only Beanlens's own dependencies. If your
+The stock image contains only FiBoard's own dependencies. If your
 ledger plugins import other packages, build a small derived image:
 
 ```dockerfile
-FROM ghcr.io/jonahar/beanlens:latest
+FROM ghcr.io/jonahar/fiboard:latest
 USER root
 RUN pip install --no-cache-dir some-plugin-dependency
-USER beanlens
+USER fiboard
 ```
 
-and point Beanlens at your plugin code with `--python-path` (the
+and point FiBoard at your plugin code with `--python-path` (the
 ledger directory is already on the path automatically), e.g. as the
 container argument:
 `--python-path /ledger /ledger/ledger.beancount`.
 
 ## Configuration
 
-Beanlens reads an optional sidecar file, `beanlens.toml`, next to your main
+FiBoard reads an optional sidecar file, `fiboard.toml`, next to your main
 ledger file. If it doesn't exist, defaults apply. Three top-level
 settings are supported, all optional, plus the dashboard widgets
 declared further below:
@@ -192,7 +192,7 @@ The Dashboard page has a built-in **Overview** — net worth over time
 (market vs. book value; the gap is unrealized gain) and income vs.
 expenses per period, with period (6M–All), granularity
 (monthly/quarterly/yearly), currency, and as-of controls — and a
-**Custom** section you declare yourself in `beanlens.toml`. Custom
+**Custom** section you declare yourself in `fiboard.toml`. Custom
 widgets are declarative: no code, just a selection, a grouping, and a
 chart form. Grouping can follow your account structure or metadata you
 annotate in the ledger (`open`/`commodity` directives), with a fallback
@@ -236,33 +236,33 @@ and its limits.
 
 ## Behind a reverse proxy
 
-Beanlens has no login yet, so for server deployment put it behind a
-reverse proxy that handles authentication, and keep Beanlens itself
+FiBoard has no login yet, so for server deployment put it behind a
+reverse proxy that handles authentication, and keep FiBoard itself
 bound to localhost (the default) so the proxy is the only way in —
 `--allow-insecure-remote` is not needed for this setup, and anyone who
-can reach the Beanlens port directly would bypass the proxy, so don't
+can reach the FiBoard port directly would bypass the proxy, so don't
 expose it.
 
-To mount Beanlens on a sub-path of a shared origin (for example
-`https://example.com/beanlens/`), start it with `--prefix`:
+To mount FiBoard on a sub-path of a shared origin (for example
+`https://example.com/fiboard/`), start it with `--prefix`:
 
 ```bash
-uv run beanlens --prefix /beanlens path/to/your-ledger.beancount
+uv run fiboard --prefix /fiboard path/to/your-ledger.beancount
 ```
 
 The whole app — pages, assets, API, redirects — then lives under
-`/beanlens/*`, and nothing is served outside the prefix. The proxy must
-forward the path **unchanged** (no stripping): Beanlens expects to see
+`/fiboard/*`, and nothing is served outside the prefix. The proxy must
+forward the path **unchanged** (no stripping): FiBoard expects to see
 the full prefixed path, the same contract as Fava's `--prefix`. With
 nginx, for example:
 
 ```nginx
-# Bare /beanlens (no trailing slash) -> /beanlens/
-location = /beanlens {
-    return 307 /beanlens/;
+# Bare /fiboard (no trailing slash) -> /fiboard/
+location = /fiboard {
+    return 307 /fiboard/;
 }
 
-location /beanlens/ {
+location /fiboard/ {
     # Authentication goes here: auth_basic, auth_request, an SSO
     # module, or whatever your proxy provides. The proxy is the gate.
     proxy_pass http://127.0.0.1:8765;  # no URI part: path forwarded as-is
@@ -272,10 +272,10 @@ location /beanlens/ {
 }
 ```
 
-Redirects Beanlens emits are path-only, so they stay correct behind a
+Redirects FiBoard emits are path-only, so they stay correct behind a
 TLS-terminating proxy; sending `X-Forwarded-Proto`/`Host` as above is
 still good practice for logs and future absolute URLs. Without
-`--prefix`, Beanlens serves at the origin root exactly as before, which
+`--prefix`, FiBoard serves at the origin root exactly as before, which
 also works behind a proxy on its own subdomain.
 
 ## Architecture
@@ -288,7 +288,7 @@ Ledger files ──▶ Python core ──▶ versioned JSON API ──▶ React 
 ```
 
 - **Backend:** Python, FastAPI + Pydantic. Beancount itself does parsing,
-  booking, balancing, plugins, and validation — Beanlens never
+  booking, balancing, plugins, and validation — FiBoard never
   reimplements Beancount semantics. Money crosses the API as decimal
   strings, never floats.
 - **Frontend:** React + TypeScript + Vite, TanStack Router/Query/Virtual,
@@ -312,7 +312,7 @@ Run the backend with a fixture ledger and the frontend dev server (which
 proxies `/api` to the backend):
 
 ```bash
-uv run beanlens fixtures/multi.beancount --port 8765
+uv run fiboard fixtures/multi.beancount --port 8765
 cd frontend && npm run dev
 ```
 
@@ -326,7 +326,7 @@ That runs backend tests (`pytest`), lint (`ruff`), typecheck (`mypy`),
 frontend typecheck/tests/build, and the OpenAPI client drift check.
 
 Note: the server serves the pre-built frontend from
-`src/beanlens/static/` (not in git), so after pulling frontend changes
+`src/fiboard/static/` (not in git), so after pulling frontend changes
 re-run `./scripts/build-frontend.sh` — `git pull` alone does not
 rebuild it. Backend-only changes need only a restart.
 

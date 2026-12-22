@@ -3,10 +3,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-import beanlens.app as app_module
-from beanlens.app import create_app, normalize_prefix
-from beanlens.cli import main
-from beanlens.service import LedgerService
+import fiboard.app as app_module
+from fiboard.app import create_app, normalize_prefix
+from fiboard.cli import main
+from fiboard.service import LedgerService
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 
@@ -14,7 +14,7 @@ INDEX_HTML = """<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Beanlens</title>
+    <title>FiBoard</title>
     <script type="module" crossorigin src="/assets/index-test.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-test.css">
   </head>
@@ -36,30 +36,30 @@ def static_dir(tmp_path, monkeypatch):
 @pytest.fixture()
 def prefixed_client(static_dir):
     service = LedgerService(FIXTURES / "minimal.beancount")
-    return TestClient(create_app(service, prefix="/beanlens"))
+    return TestClient(create_app(service, prefix="/fiboard"))
 
 
 def test_normalize_prefix():
     assert normalize_prefix(None) == ""
     assert normalize_prefix("") == ""
     assert normalize_prefix("/") == ""
-    assert normalize_prefix("beanlens") == "/beanlens"
-    assert normalize_prefix("/beanlens") == "/beanlens"
-    assert normalize_prefix("/beanlens/") == "/beanlens"
-    assert normalize_prefix("/apps/beanlens") == "/apps/beanlens"
+    assert normalize_prefix("fiboard") == "/fiboard"
+    assert normalize_prefix("/fiboard") == "/fiboard"
+    assert normalize_prefix("/fiboard/") == "/fiboard"
+    assert normalize_prefix("/apps/fiboard") == "/apps/fiboard"
 
 
 @pytest.mark.parametrize(
     "raw",
     [
-        "//beanlens",
+        "//fiboard",
         "/a//b",
         "/../etc",
         "/bean lens",
-        "/beanlens?x=1",
-        "/beanlens#frag",
+        "/fiboard?x=1",
+        "/fiboard#frag",
         "/bean\\lens",
-        "https://example.com/beanlens",
+        "https://example.com/fiboard",
         "/%2e%2e",
     ],
 )
@@ -76,7 +76,7 @@ def test_cli_rejects_invalid_prefix(capsys):
 
 
 def test_api_under_prefix(prefixed_client):
-    response = prefixed_client.get("/beanlens/api/v1/status")
+    response = prefixed_client.get("/fiboard/api/v1/status")
     assert response.status_code == 200
     assert response.json()["snapshot_id"]
 
@@ -89,23 +89,23 @@ def test_unprefixed_paths_404(prefixed_client):
 
 
 def test_redirects_land_on_prefixed_default_page(prefixed_client):
-    for path in ("/", "/beanlens", "/beanlens/"):
+    for path in ("/", "/fiboard", "/fiboard/"):
         response = prefixed_client.get(path, follow_redirects=False)
         assert response.status_code == 307, path
-        assert response.headers["location"] == "/beanlens/dashboard", path
+        assert response.headers["location"] == "/fiboard/dashboard", path
 
 
 def test_index_injects_base_and_rewrites_assets(prefixed_client):
-    response = prefixed_client.get("/beanlens/dashboard")
+    response = prefixed_client.get("/fiboard/dashboard")
     assert response.status_code == 200
-    assert 'window.__BEANLENS_BASE__="/beanlens"' in response.text
-    assert 'src="/beanlens/assets/index-test.js"' in response.text
-    assert 'href="/beanlens/assets/index-test.css"' in response.text
+    assert 'window.__FIBOARD_BASE__="/fiboard"' in response.text
+    assert 'src="/fiboard/assets/index-test.js"' in response.text
+    assert 'href="/fiboard/assets/index-test.css"' in response.text
     assert '"/assets/' not in response.text
 
 
 def test_assets_served_under_prefix(prefixed_client):
-    response = prefixed_client.get("/beanlens/assets/index-test.js")
+    response = prefixed_client.get("/fiboard/assets/index-test.js")
     assert response.status_code == 200
     assert response.text == "// bundle"
 

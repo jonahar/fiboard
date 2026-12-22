@@ -9,8 +9,8 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from beanlens.core import aggregate_positions, balance_sheet, holdings, load_snapshot
-from beanlens.service import LedgerService
+from fiboard.core import aggregate_positions, balance_sheet, holdings, load_snapshot
+from fiboard.service import LedgerService
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 

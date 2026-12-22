@@ -3,8 +3,8 @@
 Status: accepted, December 2026.
 
 Report math is the product. This ADR pins down what every number in
-Beanlens means, so the UI, the API, and future extensions cannot drift
-apart. If a case is not covered here, Beanlens must fail loudly
+FiBoard means, so the UI, the API, and future extensions cannot drift
+apart. If a case is not covered here, FiBoard must fail loudly
 (diagnostic + incomplete total), never guess.
 
 ## Amounts and positions
@@ -12,7 +12,7 @@ apart. If a case is not covered here, Beanlens must fail loudly
 - All money is `Decimal` end to end. The JSON API carries amounts as
   decimal strings. Floats never represent money.
 - A *position* is (units, commodity, optional cost). Cost is the per-unit
-  acquisition price and its currency, as booked by Beancount. Beanlens
+  acquisition price and its currency, as booked by Beancount. FiBoard
   aggregates postings into positions; it never re-books lots. Booking
   method behavior (FIFO, STRICT, etc.) is whatever Beancount applied when
   loading the ledger.
@@ -52,7 +52,7 @@ The API still honors an explicit non-operating target in a URL.
 - For a valuation date D, the price of commodity C in currency X is the
   latest directive dated ≤ D. Directives after D are never used
   (no look-ahead).
-- If no direct C→X price exists, Beanlens searches the price graph:
+- If no direct C→X price exists, FiBoard searches the price graph:
   inverse rates (X→C) and cross rates through intermediate currencies
   (e.g. ACME→USD→EUR), using each leg's latest price ≤ D. The path used
   is reported as information (not a warning) on the diagnostics page
@@ -90,7 +90,7 @@ The API still honors an explicit non-operating target in a URL.
 
 - A snapshot is one load of the ledger: entries, errors, options, and the
   set of files read (main file + includes discovered from entry/error
-  origins + `beanlens.toml`). Its ID is a hash of those files' contents
+  origins + `fiboard.toml`). Its ID is a hash of those files' contents
   plus the effective config.
 - Every API response carries `snapshot_id`. A report and its journal
   drill-down computed from the same snapshot always agree.
@@ -107,5 +107,5 @@ The API still honors an explicit non-operating target in a URL.
   assertion failures, invalid directives) are diagnostics with severity,
   message, and source file/line where available. The app still serves
   reports from whatever entries loaded, with the diagnostics visible.
-- Invalid `beanlens.toml` is a diagnostic; defaults apply, but the
+- Invalid `fiboard.toml` is a diagnostic; defaults apply, but the
   diagnostic says so explicitly.

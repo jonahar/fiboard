@@ -1,7 +1,7 @@
 [project]
-name = "beanlens"
+name = "fiboard"
 version = "0.1.0"
-description = "A modern, local-first web UI for Beancount ledgers"
+description = "A modern, local-first financial dashboard and web UI for Beancount ledgers"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -27,12 +27,12 @@ dependencies = [
 ]
 
 [project.scripts]
-beanlens = "beanlens.cli:main"
+fiboard = "fiboard.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/jonahar/beanlens"
-Repository = "https://github.com/jonahar/beanlens"
-Issues = "https://github.com/jonahar/beanlens/issues"
+Homepage = "https://github.com/jonahar/fiboard"
+Repository = "https://github.com/jonahar/fiboard"
+Issues = "https://github.com/jonahar/fiboard/issues"
 
 [dependency-groups]
 dev = [
@@ -48,10 +48,10 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/beanlens"]
+packages = ["src/fiboard"]
 
 [tool.hatch.build]
-artifacts = ["src/beanlens/static/**"]
+artifacts = ["src/fiboard/static/**"]
 
 [tool.ruff]
 line-length = 100

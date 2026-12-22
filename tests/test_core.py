@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from beanlens.core import balance_sheet, holdings, income_statement, journal, load_snapshot
+from fiboard.core import balance_sheet, holdings, income_statement, journal, load_snapshot
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 
