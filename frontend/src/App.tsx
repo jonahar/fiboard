@@ -188,10 +188,10 @@ function Shell() {
       <div className="px-2">
         <div className="flex items-center gap-2.5">
           <img src={logoMark} alt="" className="h-12 w-12" />
-          <div>
-            <div className="text-3xl font-semibold leading-tight tracking-tight">FiBoard</div>
-            <div className="whitespace-nowrap text-[11px] text-muted">Your Beancount dashboard</div>
-          </div>
+          <div className="text-[36px] font-semibold leading-none tracking-tight">FiBoard</div>
+        </div>
+        <div className="mt-1.5 whitespace-nowrap text-[13px] text-muted">
+          Your Beancount dashboard
         </div>
         <div className="mt-4 truncate text-sm text-muted" title={status?.title}>
           {status?.title ?? "loading…"}
