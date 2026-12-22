@@ -664,11 +664,13 @@ function ReportControls({
   onChange,
   dateField,
   showConversion = true,
+  conversionModes = ["market", "cost", "units"],
 }: {
   search: ReportSearch;
   onChange: (patch: ReportSearch) => void;
   dateField: "as_of" | "range";
   showConversion?: boolean;
+  conversionModes?: Conversion[];
 }) {
   const status = useStatus();
   const conversion = search.conversion ?? "market";
@@ -679,7 +681,7 @@ function ReportControls({
     <div className="mb-6 flex flex-wrap items-center gap-2">
       {showConversion && (
       <div className="flex rounded-full bg-card p-1 ring-1 ring-line">
-        {(["market", "cost", "units"] as Conversion[]).map((mode) => (
+        {conversionModes.map((mode) => (
           <button
             key={mode}
             onClick={() => onChange({ conversion: mode })}
@@ -1531,7 +1533,8 @@ function IncomeStatementPage() {
   const search = incomeRoute.useSearch();
   const navigate = useNavigate({ from: incomeRoute.fullPath });
   const status = useStatus();
-  const conversion = search.conversion ?? "market";
+  // Cost is a holdings/balance-sheet concept; flows offer market/units only.
+  const conversion = search.conversion === "units" ? "units" : "market";
   const currency = search.currency ?? status?.default_currency;
   const range =
     search.from || search.to
@@ -1573,8 +1576,9 @@ function IncomeStatementPage() {
         ))}
       </div>
       <ReportControls
-        search={{ ...search, from: range.from, to: range.to }}
+        search={{ ...search, conversion, from: range.from, to: range.to }}
         dateField="range"
+        conversionModes={["market", "units"]}
         onChange={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }) })}
       />
       {query.isLoading && <p className="text-muted">Loading…</p>}

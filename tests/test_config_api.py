@@ -53,6 +53,10 @@ def test_journal_endpoint_and_detail(client):
     detail = client.get(f"/api/v1/journal/{txn['id']}")
     assert detail.status_code == 200
     assert detail.json()["links"] == ["lisbon-2024"]
+    # Beancount-internal metadata (__tolerances__ etc.) never leaks to the UI.
+    assert not any(key.startswith("__") for key in detail.json()["meta"])
+    for posting in detail.json()["postings"]:
+        assert not any(key.startswith("__") for key in posting["meta"])
 
 
 def test_config_defaults_and_overrides(tmp_path):

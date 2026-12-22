@@ -240,7 +240,7 @@ class Snapshot:
                 meta = {
                     key: value
                     for key, value in (entry.meta or {}).items()
-                    if key not in ("filename", "lineno")
+                    if key not in ("filename", "lineno") and not key.startswith("__")
                 }
                 if meta:
                     self.account_meta.setdefault(entry.account, meta)
@@ -250,7 +250,7 @@ class Snapshot:
                 meta = {
                     key: value
                     for key, value in (entry.meta or {}).items()
-                    if key not in ("filename", "lineno")
+                    if key not in ("filename", "lineno") and not key.startswith("__")
                 }
                 if meta:
                     self.commodity_meta.setdefault(entry.currency, meta)
@@ -1158,7 +1158,7 @@ def serialize_transaction(txn: Any, *, detail: bool = False) -> dict[str, Any]:
     meta = {
         key: _meta_value(value)
         for key, value in (txn.meta or {}).items()
-        if key not in ("filename", "lineno")
+        if key not in ("filename", "lineno") and not key.startswith("__")
     }
     postings = []
     for posting in txn.postings:
@@ -1188,7 +1188,7 @@ def serialize_transaction(txn: Any, *, detail: bool = False) -> dict[str, Any]:
             item["meta"] = {
                 key: _meta_value(value)
                 for key, value in (posting.meta or {}).items()
-                if key not in ("filename", "lineno")
+                if key not in ("filename", "lineno") and not key.startswith("__")
             }
         postings.append(item)
     return {
