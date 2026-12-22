@@ -21,6 +21,12 @@
   --color-negative: #b0524a;
   --radius-card: 18px;
   --font-sans: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* Chart palette (calm). Plain :root, not @theme: Tailwind tree-shakes
+   @theme variables outside its known namespaces, which silently
+   dropped these and made chart series invisible in calm. */
+:root {
   --chart-1: #4f7d6b;
   --chart-2: #c08552;
   --chart-3: #6b8cae;
