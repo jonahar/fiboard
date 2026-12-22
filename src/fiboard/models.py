@@ -85,6 +85,7 @@ class IncomeStatementModel(BaseModel):
     snapshot_id: str
     from_: str
     to: str
+    tag: str | None = None
     conversion: str
     currency: str
     sections: list[TreeNodeModel]

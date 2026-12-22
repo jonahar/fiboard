@@ -69,6 +69,55 @@ def test_income_statement_minimal(minimal):
     assert Decimal(report["totals"]["income"]) == Decimal("5000")
     assert Decimal(report["totals"]["expenses"]) == Decimal("1704.5")
     assert Decimal(report["totals"]["net"]) == Decimal("3295.5")
+    assert report["tag"] is None
+
+
+def test_income_statement_tag_filter(tmp_path):
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Cash USD\n"
+        "2024-01-01 open Income:Salary USD\n"
+        "2024-01-01 open Income:Side-Gig USD\n"
+        "2024-01-01 open Expenses:Food USD\n"
+        "2024-01-01 open Expenses:Travel USD\n"
+        '2024-02-01 * "Employer" "Salary" #work\n'
+        "  Assets:Cash 3000 USD\n"
+        "  Income:Salary -3000 USD\n"
+        '2024-02-05 * "Client" "Freelance"\n'
+        "  Assets:Cash 500 USD\n"
+        "  Income:Side-Gig -500 USD\n"
+        '2024-02-10 * "Airline" "Flight" #work\n'
+        "  Expenses:Travel 400 USD\n"
+        "  Assets:Cash -400 USD\n"
+        '2024-02-12 * "Market" "Groceries" #groceries\n'
+        "  Expenses:Food 120 USD\n"
+        "  Assets:Cash -120 USD\n"
+    )
+    snapshot = load_snapshot(ledger)
+
+    def report(tag):
+        return income_statement(
+            snapshot, date_from=date(2024, 1, 1), date_to=date(2024, 12, 31),
+            mode="market", currency="USD", show_zero=False, show_closed=False,
+            tag=tag,
+        )
+
+    filtered = report("work")
+    assert filtered["tag"] == "work"
+    assert Decimal(filtered["totals"]["income"]) == Decimal("3000")
+    assert Decimal(filtered["totals"]["expenses"]) == Decimal("400")
+    assert Decimal(filtered["totals"]["net"]) == Decimal("2600")
+    income = next(s for s in filtered["sections"] if s["account"] == "Income")
+    assert [c["account"] for c in income["children"]] == ["Income:Salary"]
+
+    # A leading "#" is accepted, as in the journal tag filter.
+    assert report("#work")["totals"] == filtered["totals"]
+
+    unknown = report("no-such-tag")
+    assert Decimal(unknown["totals"]["income"]) == Decimal("0")
+    assert Decimal(unknown["totals"]["expenses"]) == Decimal("0")
+    assert Decimal(unknown["totals"]["net"]) == Decimal("0")
 
 
 def test_multi_market_conversion_cross_rate(multi):

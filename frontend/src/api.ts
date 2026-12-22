@@ -51,7 +51,13 @@ export const api = {
   accounts: () => getJson<Accounts>(withBase("/api/v1/accounts")),
   balanceSheet: (p: { as_of?: string; conversion: string; currency?: string }) =>
     getJson<BalanceSheet>(withBase(`/api/v1/reports/balance-sheet${qs(p)}`)),
-  incomeStatement: (p: { from?: string; to?: string; conversion: string; currency?: string }) =>
+  incomeStatement: (p: {
+    from?: string;
+    to?: string;
+    conversion: string;
+    currency?: string;
+    tag?: string;
+  }) =>
     getJson<IncomeStatement>(withBase(`/api/v1/reports/income-statement${qs(p)}`)),
   holdings: (p: { as_of?: string; currency?: string }) =>
     getJson<Holdings>(withBase(`/api/v1/reports/holdings${qs(p)}`)),

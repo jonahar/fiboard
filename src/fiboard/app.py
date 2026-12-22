@@ -174,6 +174,7 @@ def create_app(service: LedgerService, prefix: str = "") -> FastAPI:
         to: date | None = None,
         conversion: Conversion = "market",
         currency: str | None = None,
+        tag: str | None = None,
         show_zero: bool | None = None,
         show_closed: bool | None = None,
     ) -> dict:
@@ -188,6 +189,7 @@ def create_app(service: LedgerService, prefix: str = "") -> FastAPI:
             currency=currency or service.snapshot.default_currency,
             show_zero=settings.show_zero_balance_accounts if show_zero is None else show_zero,
             show_closed=settings.show_closed_accounts if show_closed is None else show_closed,
+            tag=tag,
         )
         result["from_"] = result.pop("from")
         return result

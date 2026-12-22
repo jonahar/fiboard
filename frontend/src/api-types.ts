@@ -441,6 +441,8 @@ export interface components {
             from_: string;
             /** To */
             to: string;
+            /** Tag */
+            tag?: string | null;
             /** Conversion */
             conversion: string;
             /** Currency */
@@ -901,6 +903,7 @@ export interface operations {
                 to?: string | null;
                 conversion?: "market" | "cost" | "units";
                 currency?: string | null;
+                tag?: string | null;
                 show_zero?: boolean | null;
                 show_closed?: boolean | null;
             };

@@ -395,6 +395,22 @@
             }
           },
           {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
             "name": "show_zero",
             "in": "query",
             "required": false,
@@ -1491,6 +1507,17 @@
           "to": {
             "type": "string",
             "title": "To"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
           },
           "conversion": {
             "type": "string",

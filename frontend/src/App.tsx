@@ -51,6 +51,9 @@ interface ReportSearch {
   to?: string;
   preset?: string;
 }
+interface IncomeSearch extends ReportSearch {
+  tag?: string;
+}
 interface HoldingsSearch extends ReportSearch {
   sort?: string;
   dir?: string;
@@ -96,7 +99,7 @@ const balanceRoute = createRoute({
 const incomeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/income-statement",
-  validateSearch: (s: Record<string, unknown>): ReportSearch => s as ReportSearch,
+  validateSearch: (s: Record<string, unknown>): IncomeSearch => s as IncomeSearch,
   component: IncomeStatementPage,
 });
 const holdingsRoute = createRoute({
@@ -665,12 +668,14 @@ function ReportControls({
   dateField,
   showConversion = true,
   conversionModes = ["market", "cost", "units"],
+  children,
 }: {
   search: ReportSearch;
   onChange: (patch: ReportSearch) => void;
   dateField: "as_of" | "range";
   showConversion?: boolean;
   conversionModes?: Conversion[];
+  children?: ReactNode;
 }) {
   const status = useStatus();
   const conversion = search.conversion ?? "market";
@@ -735,6 +740,7 @@ function ReportControls({
           </label>
         </>
       )}
+      {children}
     </div>
   );
 }
@@ -744,11 +750,13 @@ function AccountTree({
   depth = 0,
   collapsed,
   onToggle,
+  journalSearch,
 }: {
   nodes: TreeNode[];
   depth?: number;
   collapsed: ReadonlySet<string>;
   onToggle: (account: string) => void;
+  journalSearch?: JournalSearch;
 }) {
   const navigate = useNavigate();
   return (
@@ -780,7 +788,10 @@ function AccountTree({
                   className={`truncate text-left hover:text-accent ${depth === 0 ? "font-semibold" : ""}`}
                   title={`Journal for ${node.account}`}
                   onClick={() =>
-                    void navigate({ to: "/journal", search: { account: node.account } })
+                    void navigate({
+                      to: "/journal",
+                      search: { ...journalSearch, account: node.account },
+                    })
                   }
                 >
                   {node.name}
@@ -818,6 +829,7 @@ function AccountTree({
                 depth={depth + 1}
                 collapsed={collapsed}
                 onToggle={onToggle}
+                journalSearch={journalSearch}
               />
             )}
           </li>
@@ -841,9 +853,11 @@ function collectParents(nodes: TreeNode[], into: string[] = []): string[] {
 function AccountSections({
   sections,
   children,
+  journalSearch,
 }: {
   sections: TreeNode[];
   children?: ReactNode;
+  journalSearch?: JournalSearch;
 }) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const toggle = (account: string) =>
@@ -871,7 +885,12 @@ function AccountSections({
       <div className="grid items-start gap-3 lg:grid-cols-2">
         {sections.map((section) => (
           <Card key={section.account}>
-            <AccountTree nodes={[section]} collapsed={collapsed} onToggle={toggle} />
+            <AccountTree
+              nodes={[section]}
+              collapsed={collapsed}
+              onToggle={toggle}
+              journalSearch={journalSearch}
+            />
           </Card>
         ))}
         {children}
@@ -1544,7 +1563,8 @@ function IncomeStatementPage() {
       : presetRange(search.preset);
   const query = useQuery({
     queryKey: ["income-statement", search, range, status?.snapshot_id],
-    queryFn: () => api.incomeStatement({ ...range, conversion, currency }),
+    queryFn: () =>
+      api.incomeStatement({ ...range, conversion, currency, tag: search.tag }),
     enabled: !!status,
   });
   const data = query.data;
@@ -1582,7 +1602,30 @@ function IncomeStatementPage() {
         dateField="range"
         conversionModes={["market", "units"]}
         onChange={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }) })}
-      />
+      >
+        <FuzzyAutocomplete
+          value={search.tag ?? ""}
+          items={status?.tags ?? []}
+          label="Tag"
+          placeholder="Tag…"
+          widthClass="w-44"
+          onChange={(tag) => void navigate({ search: (s) => ({ ...s, tag }) })}
+          inputClass="rounded-full bg-card px-3 py-1.5 text-sm ring-1 ring-line outline-none focus:ring-accent"
+        />
+        {search.tag && (
+          <span className="flex items-center gap-2 text-sm text-muted">
+            Showing only #{search.tag}
+            <button
+              className="text-accent underline"
+              onClick={() =>
+                void navigate({ search: (s) => ({ ...s, tag: undefined }) })
+              }
+            >
+              Clear
+            </button>
+          </span>
+        )}
+      </ReportControls>
       {query.isLoading && <p className="text-muted">Loading…</p>}
       {query.isError && <p className="text-error-ink">Failed to load income statement.</p>}
       {data && (
@@ -1597,7 +1640,10 @@ function IncomeStatementPage() {
             />
             <Headline label="Net" amount={totals.net as string} currency={data.currency} accent />
           </div>
-          <AccountSections sections={data.sections} />
+          <AccountSections
+            sections={data.sections}
+            journalSearch={{ tag: search.tag, from: range.from, to: range.to }}
+          />
         </>
       )}
     </>

@@ -617,6 +617,7 @@ def aggregate_positions(
     date_from: date | None = None,
     date_to: date | None = None,
     roots: tuple[str, ...] | None = None,
+    tag: str | None = None,
 ) -> dict[str, dict[PositionKey, Decimal]]:
     """Positions by account as of ``date_to``. Assets/Liabilities postings
     go through chronological lot matching (see LotBook) so a cost-less
@@ -630,6 +631,8 @@ def aggregate_positions(
         if date_from is not None and txn.date < date_from:
             continue
         if date_to is not None and txn.date > date_to:
+            continue
+        if tag and tag.lstrip("#") not in (txn.tags or set()):
             continue
         for posting in txn.postings:
             account = posting.account
@@ -882,11 +885,16 @@ def income_statement(
     currency: str,
     show_zero: bool,
     show_closed: bool,
+    tag: str | None = None,
 ) -> dict[str, Any]:
     converter = Converter(snapshot.prices, mode, currency, date_to)
     roots = ("Income", "Expenses")
+    # Same semantics as the journal tag filter: exact match, a leading
+    # "#" is optional. Only tagged transactions' postings count.
+    normalized_tag = (tag.lstrip("#") if tag else None) or None
     by_account = aggregate_positions(
-        snapshot.transactions, date_from=date_from, date_to=date_to, roots=roots
+        snapshot.transactions, date_from=date_from, date_to=date_to,
+        roots=roots, tag=normalized_tag,
     )
     all_accounts = set(snapshot.accounts_open) if (show_zero or show_closed) else None
     tree = build_tree(by_account, roots, converter, all_accounts=all_accounts)
@@ -914,6 +922,7 @@ def income_statement(
         "snapshot_id": snapshot.snapshot_id,
         "from": date_from.isoformat(),
         "to": date_to.isoformat(),
+        "tag": normalized_tag,
         "conversion": mode,
         "currency": currency,
         "sections": [serialize_node(node, converter) for node in tree],
