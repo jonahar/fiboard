@@ -330,3 +330,100 @@ def test_net_worth_book_excludes_expired_lot(tmp_path):
     last = overview["net_worth"][-1]
     assert Decimal(last["market"]) == Decimal("9996")
     assert Decimal(last["book"]) == Decimal("9996")
+
+
+def _tagged_snapshot(tmp_path):
+    ledger = tmp_path / "tagged.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Cash USD\n"
+        "2024-01-01 open Expenses:Food USD\n"
+        "2024-01-01 open Equity:Opening-Balances\n"
+        '2024-01-01 * "Fund" #savings\n'
+        "  Assets:Cash  1000 USD\n"
+        "  Equity:Opening-Balances\n"
+        '2024-02-05 * "Groceries" #groceries #weekly\n'
+        "  Expenses:Food  50 USD\n"
+        "  Assets:Cash\n"
+        '2024-02-06 * "Snacks"\n'
+        "  Expenses:Food  20 USD\n"
+        "  Assets:Cash\n"
+    )
+    return load_snapshot(ledger)
+
+
+def test_filter_by_tag_without_grouping_by_tag(tmp_path):
+    # Filtering by tag must match even when the widget groups by
+    # something else, in both flow (bars) and balance (table) widgets.
+    snap = _tagged_snapshot(tmp_path)
+    bars = WidgetConfig(
+        type="bars",
+        title="Groceries",
+        accounts=["Expenses"],
+        group_by=["account:2"],
+        range="all",
+        filter_by=["tag"],
+        filter_group="groceries",
+    )
+    table = WidgetConfig(
+        type="table",
+        title="Savings cash",
+        accounts=["Assets"],
+        group_by=["account"],
+        filter_by=["tag"],
+        filter_group="savings",
+    )
+    results = run(snap, [bars, table])["widgets"]
+    feb = results[0]["buckets"][1]
+    # The multi-tag groceries posting counts once; untagged excluded.
+    assert {v["label"]: Decimal(v["value"]) for v in feb["values"]} == {
+        "Food": Decimal("50")
+    }
+    assert rows_by_label(results[1]) == {"Assets:Cash": Decimal("1000")}
+
+
+def test_buckets_clip_first_bucket_to_period_start():
+    # 12m yearly as of mid-June: the first yearly bucket starts at the
+    # period start, not Jan 1, so flow covers exactly 12 months.
+    buckets = make_buckets("12m", "yearly", date(2026, 6, 15), None)
+    assert [(b.start, b.end, b.label) for b in buckets] == [
+        (date(2025, 6, 16), date(2025, 12, 31), "2025"),
+        (date(2026, 1, 1), date(2026, 6, 15), "2026"),
+    ]
+    # Monthly buckets already start inside the period: unchanged.
+    monthly = make_buckets("12m", "monthly", date(2026, 6, 15), None)
+    assert len(monthly) == 12
+    assert monthly[0].start == date(2025, 7, 1)
+    # "all" is never clipped.
+    all_buckets = make_buckets("all", "yearly", date(2026, 6, 15), date(2024, 3, 1))
+    assert all_buckets[0].start == date(2024, 1, 1)
+
+
+def test_income_expenses_yearly_excludes_before_period(tmp_path):
+    ledger = tmp_path / "flow.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2025-01-01 open Assets:Cash USD\n"
+        "2025-01-01 open Expenses:Food USD\n"
+        '2025-03-01 * "Before period"\n'
+        "  Expenses:Food  111 USD\n"
+        "  Assets:Cash\n"
+        '2025-07-01 * "Inside period"\n'
+        "  Expenses:Food  222 USD\n"
+        "  Assets:Cash\n"
+    )
+    body = dashboard(
+        load_snapshot(ledger),
+        [],
+        nw_period="12m",
+        nw_granularity="yearly",
+        ie_period="12m",
+        ie_granularity="yearly",
+        currency="USD",
+        as_of=date(2026, 6, 15),
+    )
+    buckets = body["overview"]["income_expenses"]
+    assert [(b["start"], b["expenses"]) for b in buckets] == [
+        ("2025-06-16", "222"),
+        ("2026-01-01", "0"),
+    ]

@@ -98,3 +98,19 @@ def test_api_endpoints_and_404():
     assert detail.json()["price_history"]
 
     assert client.get("/api/v1/commodities/NOPE").status_code == 404
+
+
+def test_same_date_duplicate_price_latest_is_last_directive(tmp_path):
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Cash USD\n"
+        "2024-06-01 price ACME 99.00 USD\n"
+        "2024-06-01 price ACME 12.00 USD\n"
+    )
+    detail = commodity_detail(load_snapshot(ledger), "ACME")
+    assert detail["latest_prices"] == [
+        {"currency": "USD", "amount": "12", "date": "2024-06-01"}
+    ]
+    (history,) = detail["price_history"]
+    assert [p["amount"] for p in history["points"]] == ["99", "12"]

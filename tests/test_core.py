@@ -409,3 +409,62 @@ def test_costless_spending_spends_cash_before_cost_lots(tmp_path):
     positions = aggregate_positions(snapshot.transactions)["Assets:Wallet"]
     assert positions[("USD", None, None)] == Decimal(50)
     assert positions[("USD", Decimal("3.00"), "ILS")] == Decimal(10)
+
+
+def test_holdings_total_gain_only_over_valued_rows(tmp_path):
+    # An unpriced row's cost must not drag the total gain down: gain is
+    # computed only over rows where both cost and market value exist.
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Brokerage\n"
+        "2024-01-01 open Assets:Cash USD\n"
+        '2024-01-02 * "Buy"\n'
+        "  Assets:Brokerage  10 AAA {10.00 USD}\n"
+        "  Assets:Brokerage  10 BBB {10.00 USD}\n"
+        "  Assets:Cash\n"
+        "2024-01-03 price AAA 15.00 USD\n"
+    )
+    report = holdings(load_snapshot(ledger), as_of=date(2024, 1, 4), currency="USD")
+    totals = report["totals"]
+    assert Decimal(totals["cost_basis"]) == Decimal(200)
+    assert Decimal(totals["market_value"]) == Decimal(150)
+    assert Decimal(totals["gain"]) == Decimal(50)
+    assert Decimal(totals["gain_percent"]) == Decimal(50)
+    assert totals["incomplete"] is True
+
+
+def test_holdings_total_gain_null_when_nothing_valued(tmp_path):
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Brokerage\n"
+        "2024-01-01 open Assets:Cash USD\n"
+        '2024-01-02 * "Buy"\n'
+        "  Assets:Brokerage  10 BBB {10.00 USD}\n"
+        "  Assets:Cash\n"
+    )
+    report = holdings(load_snapshot(ledger), as_of=date(2024, 1, 3), currency="USD")
+    assert report["totals"]["gain"] is None
+    assert report["totals"]["gain_percent"] is None
+    assert report["totals"]["incomplete"] is True
+
+
+def test_same_date_duplicate_price_last_directive_wins(tmp_path):
+    # A same-day price correction: the last directive wins, not the max.
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Brokerage\n"
+        "2024-01-01 open Assets:Cash USD\n"
+        '2024-01-02 * "Buy"\n'
+        "  Assets:Brokerage  10 ACME {10.00 USD}\n"
+        "  Assets:Cash\n"
+        "2024-06-01 price ACME 99.00 USD\n"
+        "2024-06-01 price ACME 12.00 USD\n"
+    )
+    snapshot = load_snapshot(ledger)
+    report = holdings(snapshot, as_of=date(2024, 6, 2), currency="USD")
+    (row,) = report["rows"]
+    assert Decimal(row["price"]) == Decimal(12)
+    assert Decimal(row["market_value"]) == Decimal(120)

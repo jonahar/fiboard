@@ -29,7 +29,7 @@ import { Donut, GroupedBars, LineChart } from "./charts";
 import { priceChartSeries } from "./commodity-chart";
 import { searchAccounts } from "./account-search";
 import { filterCurrencies } from "./currency";
-import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
+import { formatMoney, formatPercent, formatUnits, localIsoDate, todayIso } from "./format";
 import {
   defaultDirection,
   isHoldingsSortKey,
@@ -1062,8 +1062,12 @@ function HoldingsPage() {
               currency={data.currency}
             />
             <Headline
-              label={`Unrealized gain (${formatPercent(totals.gain_percent as string)})`}
-              amount={totals.gain as string}
+              label={
+                totals.gain_percent
+                  ? `Unrealized gain (${formatPercent(totals.gain_percent as string)})`
+                  : "Unrealized gain"
+              }
+              amount={totals.gain as string | null}
               currency={data.currency}
             />
           </div>
@@ -1156,7 +1160,7 @@ function HoldingsPage() {
             Positions with a cost basis. Click a column header to sort; click a holding to
             see its account journal.
             {totals.incomplete === true &&
-              " Some rows could not be valued and are excluded from the totals."}
+              " Some rows could not be valued, so the totals may be incomplete."}
           </p>
         </>
       )}
@@ -1512,7 +1516,7 @@ function CommodityPage() {
 
 function presetRange(preset: string | undefined): { from?: string; to?: string } {
   const now = new Date();
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const iso = localIsoDate;
   switch (preset) {
     case "month":
       return { from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: iso(now) };
@@ -1961,8 +1965,10 @@ function DashboardPage() {
   const inputClass =
     "rounded-full bg-card px-3 py-1.5 text-sm ring-1 ring-line outline-none focus:ring-accent";
   const lastPoint = data?.overview.net_worth[data.overview.net_worth.length - 1];
+  // Market excludes unpriced positions while book includes their cost,
+  // so the difference is meaningless when the point is incomplete.
   const gain =
-    lastPoint !== undefined
+    lastPoint !== undefined && !lastPoint.incomplete
       ? String(Number(lastPoint.market) - Number(lastPoint.book))
       : null;
 

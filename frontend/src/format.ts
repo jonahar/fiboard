@@ -52,6 +52,13 @@ export function formatPercent(amount: string | null | undefined): string {
   return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
 }
 
+/** ISO date (YYYY-MM-DD) in local time. toISOString() is UTC, which
+ * shifts the day in UTC+ timezones (local midnight Jan 1 -> Dec 31). */
+export function localIsoDate(day: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+}
+
 export function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localIsoDate(new Date());
 }

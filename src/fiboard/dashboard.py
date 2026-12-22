@@ -62,19 +62,30 @@ def _bucket_label(start: date, granularity: str) -> str:
 def make_buckets(
     period: str, granularity: str, as_of: date, first_date: date | None
 ) -> list[Bucket]:
-    """Calendar-aligned buckets ending at as_of (last bucket is partial)."""
+    """Calendar-aligned buckets ending at as_of (last bucket is partial).
+
+    The first bucket's start is clipped to the period start, so flow
+    data never includes time before the selected period: yearly
+    buckets for a 12m period would otherwise span ~17 months. Monthly
+    buckets already start inside the period, so they are unchanged.
+    Bucket ends (net-worth points) are unaffected."""
     if period == "all":
         anchor = first_date or as_of
+        period_start = None
     else:
         anchor = _add_months(as_of, -(_PERIOD_MONTHS[period] - 1))
+        period_start = _add_months(as_of, -_PERIOD_MONTHS[period]) + timedelta(days=1)
     step = _BUCKET_MONTHS[granularity]
     buckets: list[Bucket] = []
     start = _bucket_start(anchor, granularity)
     while start <= as_of:
         next_start = _add_months(start, step)
+        bucket_start = start
+        if period_start is not None and not buckets:
+            bucket_start = max(start, period_start)
         buckets.append(
             Bucket(
-                start=start,
+                start=bucket_start,
                 end=min(next_start - timedelta(days=1), as_of),
                 label=_bucket_label(start, granularity),
             )
@@ -156,8 +167,9 @@ def group_label(
 
 
 # Aggregation key: (account, commodity, cost_number, cost_currency, tag).
-# Tag is only populated when grouping by tag (a posting then counts once
-# per tag it carries).
+# Tag is populated when grouping by tag (a posting then counts once per
+# tag it carries) or when filtering by tag (only the key whose tag
+# passes the filter counts, so a multi-tag posting still counts once).
 _AggKey = tuple[str, str, Decimal | None, str | None, str | None]
 
 
@@ -177,11 +189,17 @@ def _posting_keys(
     commodity = posting.units.currency
     cost_number = posting.cost.number if posting.cost else None
     cost_currency = posting.cost.currency if posting.cost else None
-    tags: list[str | None]
-    if not widget.groups and "tag" in widget.group_by:
-        tags = list(sorted(txn_tags)) or [None]
-    else:
-        tags = [None]
+    grouping_by_tag = not widget.groups and "tag" in widget.group_by
+    filtering_by_tag = (
+        widget.filter_group is not None
+        and widget.filter_by is not None
+        and "tag" in widget.filter_by
+    )
+    tags: list[str | None] = (
+        list(sorted(txn_tags)) or [None]
+        if grouping_by_tag or filtering_by_tag
+        else [None]
+    )
     return [(account, commodity, cost_number, cost_currency, tag) for tag in tags]
 
 
@@ -410,9 +428,12 @@ def _flow_buckets(
                 continue
             if not _selected(widget, posting.account, posting.units.currency, txn_tags):
                 continue
-            if not _passes_filter(
-                widget, snapshot, posting.account, posting.units.currency, None
-            ):
+            keys = [
+                key
+                for key in _posting_keys(widget, posting.account, posting, txn_tags)
+                if _passes_filter(widget, snapshot, key[0], key[1], key[4])
+            ]
+            if not keys:
                 continue
             cost_number = posting.cost.number if posting.cost else None
             cost_currency = posting.cost.currency if posting.cost else None
@@ -424,7 +445,7 @@ def _flow_buckets(
                 continue
             if widget.value == "absolute":
                 value = abs(value)
-            for key in _posting_keys(widget, posting.account, posting, txn_tags):
+            for key in keys:
                 grouped[index][
                     group_label(widget, snapshot, key[0], key[1], key[4])
                 ] += value

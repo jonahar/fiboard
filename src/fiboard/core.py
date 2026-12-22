@@ -77,7 +77,9 @@ class PriceBook:
                 self.currencies.add(entry.currency)
                 self.currencies.add(entry.amount.currency)
         for series in self._prices.values():
-            series.sort()
+            # Stable sort by date only: same-date directives keep load
+            # order, so the last one wins (a correction), not the max.
+            series.sort(key=lambda point: point[0])
         self._cache: dict[tuple[str, str, date], tuple[Decimal, date, list[str]] | None] = {}
 
     def _direct(self, base: str, quote: str, on: date) -> tuple[Decimal, date] | None:
@@ -889,6 +891,12 @@ def holdings(snapshot: Snapshot, *, as_of: date, currency: str) -> dict[str, Any
     rows: list[dict[str, Any]] = []
     total_cost = ZERO
     total_market = ZERO
+    # Gain is computed only over rows where both sides exist; mixing
+    # populations (unpriced cost in, its market value out) would
+    # present a fake loss.
+    paired_cost = ZERO
+    paired_market = ZERO
+    has_paired = False
     incomplete = False
     for (account, commodity, cost_currency), lots in groups.items():
         units = sum((lot.units for lot in lots), ZERO)
@@ -921,6 +929,10 @@ def holdings(snapshot: Snapshot, *, as_of: date, currency: str) -> dict[str, Any
             total_cost += cost_basis
         if market_value is not None:
             total_market += market_value
+        if cost_basis is not None and market_value is not None:
+            paired_cost += cost_basis
+            paired_market += market_value
+            has_paired = True
         rows.append(
             {
                 "account": account,
@@ -958,7 +970,7 @@ def holdings(snapshot: Snapshot, *, as_of: date, currency: str) -> dict[str, Any
     )
     for row in rows:
         del row["_sort"]
-    total_gain = total_market - total_cost
+    total_gain = paired_market - paired_cost if has_paired else None
     warnings = {
         **cost_converter.warnings,
         **market_converter.warnings,
@@ -971,10 +983,10 @@ def holdings(snapshot: Snapshot, *, as_of: date, currency: str) -> dict[str, Any
         "totals": {
             "cost_basis": dec_str(total_cost),
             "market_value": dec_str(total_market),
-            "gain": dec_str(total_gain),
+            "gain": dec_str(total_gain) if total_gain is not None else None,
             "gain_percent": (
-                dec_str((total_gain / abs(total_cost) * 100).quantize(Decimal("0.01")))
-                if total_cost
+                dec_str((total_gain / abs(paired_cost) * 100).quantize(Decimal("0.01")))
+                if total_gain is not None and paired_cost
                 else None
             ),
             "currency": currency,
@@ -1021,7 +1033,9 @@ def _price_series(
     series: dict[str, list[tuple[date, Decimal]]] = {}
     for (base, quote), points in snapshot.prices._prices.items():
         if base == commodity:
-            series[quote] = sorted(points)
+            # Date only, stable: same-date points keep load order so
+            # the last directive is the latest price, not the maximum.
+            series[quote] = sorted(points, key=lambda point: point[0])
     return dict(sorted(series.items()))
 
 
