@@ -6,9 +6,9 @@ import { axisTickIndexes } from "./axis-ticks";
 import { donutSegments, shadeColor, type DonutRow } from "./donut-segments";
 import { formatCompactMoney, formatMoney } from "./format";
 
-// Palette lives in index.css as --chart-1..10 so themes can restyle it.
+// Palette lives in index.css as --chart-1..24 so themes can restyle it.
 export const CHART_COLORS = Array.from(
-  { length: 10 },
+  { length: 24 },
   (_, i) => `var(--chart-${i + 1})`,
 );
 
@@ -497,6 +497,20 @@ export function Donut({
   );
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const { segments, hasNegativeChildren } = donutSegments(rows);
+  // "Other" (the aggregated tail) is neutral; named rows cycle the
+  // palette. With more rows than colors the cycle repeats far
+  // apart, except the wrap point: if the last drawn slice would
+  // reuse the first slice's color (they are neighbours on the
+  // ring), shift it by one.
+  const drawn = segments.filter((s) => s.fraction > 0).length;
+  const rowColor = (i: number): string => {
+    if (segments[i].row.other) return "var(--color-muted)";
+    let index = i % CHART_COLORS.length;
+    if (drawn > CHART_COLORS.length && i === drawn - 1 && index === 0) {
+      index = 1;
+    }
+    return CHART_COLORS[index];
+  };
   const twoRing = segments.some((s) => s.outer.length > 0);
   const hasNegative = rows.some((r) => Number(r.amount) < 0);
   const positiveSum = rows.reduce((acc, r) => acc + Math.max(0, Number(r.amount)), 0);
@@ -566,7 +580,7 @@ export function Donut({
               cy="90"
               r={inner.r}
               fill="none"
-              stroke={CHART_COLORS[i % CHART_COLORS.length]}
+              stroke={rowColor(i)}
               opacity={hover === null || hover.row === i ? 1 : 0.35}
               transform="rotate(-90 90 90)"
               className="cursor-pointer transition-all"
@@ -595,8 +609,8 @@ export function Donut({
                 fill="none"
                 stroke={
                   sub.shade === null
-                    ? CHART_COLORS[i % CHART_COLORS.length]
-                    : shadeColor(CHART_COLORS[i % CHART_COLORS.length], sub.shade)
+                    ? rowColor(i)
+                    : shadeColor(rowColor(i), sub.shade)
                 }
                 opacity={
                   hover === null || hover.row !== i
@@ -650,7 +664,7 @@ export function Donut({
           >
             <span
               className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-              style={{ background: CHART_COLORS[i % CHART_COLORS.length] }}
+              style={{ background: rowColor(i) }}
             />
             <span className="min-w-0 flex-1 truncate" title={row.label}>
               {row.label}
@@ -674,10 +688,10 @@ export function Donut({
                 background:
                   hoveredSub && hoveredSub.shade !== null
                     ? shadeColor(
-                        CHART_COLORS[hover!.row % CHART_COLORS.length],
+                        rowColor(hover!.row),
                         hoveredSub.shade,
                       )
-                    : CHART_COLORS[hover!.row % CHART_COLORS.length],
+                    : rowColor(hover!.row),
               }}
             />
             <span className="font-medium">

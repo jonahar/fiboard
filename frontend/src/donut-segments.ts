@@ -25,6 +25,8 @@ export interface DonutRow {
   amount: string;
   percent: string | null;
   children?: DonutChild[];
+  /** Aggregated tail row ("Other"); rendered neutral. */
+  other?: boolean;
 }
 
 export interface OuterSegment {

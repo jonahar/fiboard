@@ -16,25 +16,61 @@ describe("categoryBreakdown", () => {
     ]);
   });
 
-  it("collapses the tail into Other beyond ten categories", () => {
-    const children = Array.from({ length: 12 }, (_, i) =>
-      child(`Cat${i}`, String(120 - i * 10)),
-    );
+  it("folds categories below 1.5% into Other, however many pass", () => {
+    // 20 categories at 4.9% each pass; two at 1% fold.
+    const children = [
+      ...Array.from({ length: 20 }, (_, i) => child(`Cat${i}`, "49")),
+      child("TinyA", "10"),
+      child("TinyB", "10"),
+    ];
     const { rows, total } = categoryBreakdown(children);
-    expect(rows).toHaveLength(10);
-    expect(rows[9].label).toBe("Other");
-    // Cat9 (30) + Cat10 (20) + Cat11 (10)
-    expect(rows[9].amount).toBe("60");
-    expect(total).toBe("780");
+    expect(total).toBe("1000");
+    expect(rows).toHaveLength(21);
+    expect(rows[20]).toEqual({
+      label: "Other",
+      amount: "20",
+      percent: "2",
+      other: true,
+    });
     const percentSum = rows.reduce((sum, row) => sum + Number(row.percent), 0);
     expect(percentSum).toBeCloseTo(100);
   });
 
-  it("shows all ten categories without an Other row", () => {
-    const children = Array.from({ length: 10 }, (_, i) => child(`Cat${i}`, "10"));
+  it("includes a category at exactly 1.5%", () => {
+    const { rows } = categoryBreakdown([
+      child("Rent", "985"),
+      child("Boundary", "15"),
+    ]);
+    expect(rows.map((row) => row.label)).toEqual(["Rent", "Boundary"]);
+    expect(rows.some((row) => row.other)).toBe(false);
+  });
+
+  it("omits Other when every category passes", () => {
+    const children = Array.from({ length: 12 }, (_, i) =>
+      child(`Cat${i}`, String(120 - i * 10)),
+    );
     const { rows } = categoryBreakdown(children);
+    // Smallest is 10/780 = 1.28% — folds; use equal shares instead.
+    expect(rows[rows.length - 1].label).toBe("Other");
+    const equal = categoryBreakdown(
+      Array.from({ length: 12 }, (_, i) => child(`Cat${i}`, "10")),
+    );
+    expect(equal.rows).toHaveLength(12);
+    expect(equal.rows.some((row) => row.other)).toBe(false);
+  });
+
+  it("falls back to the largest nine when none reaches 1.5%", () => {
+    // 100 categories at 1% each: threshold alone would leave only
+    // "Other", so the largest nine show instead.
+    const children = Array.from({ length: 100 }, (_, i) =>
+      child(`Cat${String(i).padStart(2, "0")}`, "10"),
+    );
+    const { rows, total } = categoryBreakdown(children);
+    expect(total).toBe("1000");
     expect(rows).toHaveLength(10);
-    expect(rows.some((row) => row.label === "Other")).toBe(false);
+    expect(rows[9].label).toBe("Other");
+    expect(rows[9].amount).toBe("910");
+    expect(rows[9].other).toBe(true);
   });
 
   it("drops zero and unpriceable children, keeps negatives last", () => {
@@ -49,24 +85,33 @@ describe("categoryBreakdown", () => {
     expect(rows[1].percent).toBe("-25");
   });
 
+  it("never folds negatives into Other; share uses the positive total", () => {
+    // Positive total 1000: Small is 1% of it and folds; the -5
+    // refund stays its own row after Other.
+    const { rows } = categoryBreakdown([
+      child("Rent", "990"),
+      child("Small", "10"),
+      child("Refund", "-5"),
+    ]);
+    expect(rows.map((row) => row.label)).toEqual(["Rent", "Other", "Refund"]);
+    expect(rows[1].amount).toBe("10");
+    expect(rows[2].amount).toBe("-5");
+  });
+
   it("carries level-3 sub-accounts on kept rows, sorted, none on Other", () => {
     const children = [
       {
         name: "Car",
-        total: "100",
-        children: [child("Fuel", "30"), child("Lease", "70"), child("Empty", "0")],
+        total: "1000",
+        children: [child("Fuel", "300"), child("Lease", "700"), child("Empty", "0")],
       },
-      ...Array.from({ length: 11 }, (_, i) => ({
-        name: `Cat${i}`,
-        total: String(50 - i),
-        children: [child("Sub", "1")],
-      })),
+      { name: "Tiny", total: "10", children: [child("Sub", "10")] },
     ];
     const { rows } = categoryBreakdown(children);
     expect(rows[0].label).toBe("Car");
     expect(rows[0].children).toEqual([
-      { label: "Lease", amount: "70" },
-      { label: "Fuel", amount: "30" },
+      { label: "Lease", amount: "700" },
+      { label: "Fuel", amount: "300" },
     ]);
     const other = rows[rows.length - 1];
     expect(other.label).toBe("Other");

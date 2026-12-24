@@ -23,7 +23,10 @@
   --font-sans: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-/* Chart palette (calm). Plain :root, not @theme: Tailwind tree-shakes
+/* Chart palette (calm): 24 colors — threshold-based donuts can
+   show many slices; 11-24 are golden-angle hues at calm-like
+   saturation/lightness, and the other themes extend likewise in
+   their own character. Plain :root, not @theme: Tailwind tree-shakes
    @theme variables outside its known namespaces, which silently
    dropped these and made chart series invisible in calm. */
 :root {
@@ -37,6 +40,20 @@
   --chart-8: #b0524a;
   --chart-9: #8a8178;
   --chart-10: #7f9c96;
+  --chart-11: #5089a5;
+  --chart-12: #a55070;
+  --chart-13: #57a550;
+  --chart-14: #6150a5;
+  --chart-15: #a57a50;
+  --chart-16: #50a593;
+  --chart-17: #a5509e;
+  --chart-18: #85a550;
+  --chart-19: #506ca5;
+  --chart-20: #a55053;
+  --chart-21: #50a565;
+  --chart-22: #7e50a5;
+  --chart-23: #a59750;
+  --chart-24: #509aa5;
 }
 
 /* Terminal: dark, pro/quant, phosphor green, monospace. */
@@ -67,6 +84,20 @@ html[data-theme="terminal"] {
   --chart-8: #f87171;
   --chart-9: #8fae9d;
   --chart-10: #6ee7b7;
+  --chart-11: #5abff2;
+  --chart-12: #f25a93;
+  --chart-13: #66f25a;
+  --chart-14: #7a5af2;
+  --chart-15: #f2a65a;
+  --chart-16: #5af2d2;
+  --chart-17: #f25ae5;
+  --chart-18: #b9f25a;
+  --chart-19: #5a8cf2;
+  --chart-20: #f25a60;
+  --chart-21: #5af280;
+  --chart-22: #ac5af2;
+  --chart-23: #f2d95a;
+  --chart-24: #5adef2;
 }
 
 /* Editorial: Swiss/print statement, hairlines, one red accent. */
@@ -97,6 +128,20 @@ html[data-theme="editorial"] {
   --chart-8: #e07a5f;
   --chart-9: #999999;
   --chart-10: #31517a;
+  --chart-11: #49778d;
+  --chart-12: #8d4963;
+  --chart-13: #4f8d49;
+  --chart-14: #57498d;
+  --chart-15: #8d6b49;
+  --chart-16: #498d7f;
+  --chart-17: #8d4988;
+  --chart-18: #748d49;
+  --chart-19: #49608d;
+  --chart-20: #8d494c;
+  --chart-21: #498d5a;
+  --chart-22: #6e498d;
+  --chart-23: #8d8249;
+  --chart-24: #49858d;
 }
 
 html {
