@@ -522,7 +522,7 @@ export function Donut({
   return (
     <div
       data-donut
-      className="relative flex flex-1 flex-col items-center gap-4"
+      className="@container relative flex flex-1 flex-col items-center justify-center gap-4"
       onMouseLeave={() => {
         setHover(null);
         setPos(null);
@@ -563,7 +563,10 @@ export function Donut({
             : formatCompactMoney(Number(total ?? 0), currency)}
         </text>
       </svg>
-      <ul className="grid w-full gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+      {/* Two legend columns only when the card itself is wide enough
+          for label + amount + percent; in a half-width card they
+          truncate labels like "Groceries". */}
+      <ul className="grid w-full gap-x-6 gap-y-1.5 text-sm @[36rem]:grid-cols-2">
         {segments.map(({ row, percent, color }, i) => (
           <li
             key={row.label}

@@ -25,6 +25,7 @@ import {
   type TreeNode,
 } from "./api";
 import { basePath } from "./base";
+import { categoryBreakdown } from "./breakdown";
 import { Donut, GroupedBars, LineChart } from "./charts";
 import { priceChartSeries } from "./commodity-chart";
 import { searchAccounts } from "./account-search";
@@ -1813,6 +1814,23 @@ function IncomeStatementPage() {
             />
             <Headline label="Net" amount={totals.net as string} currency={data.currency} accent />
           </div>
+          {/* Units mode has no single currency to break down by. */}
+          {conversion !== "units" && data.currency !== null && (
+            <div className="mb-4 grid gap-3 lg:grid-cols-2">
+              <BreakdownCard
+                title="Income by category"
+                section={data.sections.find((s) => s.account === "Income")}
+                currency={data.currency}
+                emptyLabel="No income in this period."
+              />
+              <BreakdownCard
+                title="Expenses by category"
+                section={data.sections.find((s) => s.account === "Expenses")}
+                currency={data.currency}
+                emptyLabel="No expenses in this period."
+              />
+            </div>
+          )}
           <AccountSections
             sections={sortSections(data.sections, parseTreeSort(search.sort))}
             journalSearch={{ tag: search.tag, from: range.from, to: range.to }}
@@ -1827,6 +1845,38 @@ function IncomeStatementPage() {
         </>
       )}
     </>
+  );
+}
+
+/** Donut of one income-statement section's level-2 categories. It
+ * derives from the same tree the page already loaded, so the period
+ * presets, custom range, tag filter, and currency all apply. */
+function BreakdownCard({
+  title,
+  section,
+  currency,
+  emptyLabel,
+}: {
+  title: string;
+  section: TreeNode | undefined;
+  currency: string;
+  emptyLabel: string;
+}) {
+  const { rows, total } = categoryBreakdown(section?.children ?? []);
+  return (
+    <Card className="flex h-full flex-col">
+      <h3 className="mb-3 font-semibold">{title}</h3>
+      {rows.length === 0 ? (
+        <p className="py-6 text-center text-sm text-muted">{emptyLabel}</p>
+      ) : (
+        <Donut rows={rows} currency={currency} total={total} />
+      )}
+      {section?.incomplete && (
+        <p className="mt-2 text-xs text-warn-ink">
+          Incomplete — some amounts had no price and are excluded.
+        </p>
+      )}
+    </Card>
   );
 }
 

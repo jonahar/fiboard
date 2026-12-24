@@ -40,7 +40,9 @@ never modifies it.
   bars grouped by account structure or ledger metadata. No code.
 - **Balance sheet & income statement** — sortable by amount at every
   account level; the income statement also filters by tag, so you can see
-  just one project or trip. Every total drills down into the journal.
+  just one project or trip, and shows income and expenses broken down by
+  category as donuts for the selected period. Every total drills down
+  into the journal.
 - **Holdings** — cost basis, market value, and unrealized gain per
   position, sortable by any column.
 - **Commodities** — metadata, held units, latest prices, and a
