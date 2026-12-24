@@ -41,7 +41,9 @@ never modifies it.
 - **Balance sheet & income statement** — sortable by amount at every
   account level; the income statement also filters by tag, so you can see
   just one project or trip, and shows income and expenses broken down by
-  category as donuts for the selected period. Every total drills down
+  category as two-layer donuts for the selected period — categories in
+  the inner ring, their sub-accounts in the outer ring, with hover
+  tooltips naming every slice. Every total drills down
   into the journal.
 - **Holdings** — cost basis, market value, and unrealized gain per
   position, sortable by any column.

@@ -49,6 +49,30 @@ describe("categoryBreakdown", () => {
     expect(rows[1].percent).toBe("-25");
   });
 
+  it("carries level-3 sub-accounts on kept rows, sorted, none on Other", () => {
+    const children = [
+      {
+        name: "Car",
+        total: "100",
+        children: [child("Fuel", "30"), child("Lease", "70"), child("Empty", "0")],
+      },
+      ...Array.from({ length: 11 }, (_, i) => ({
+        name: `Cat${i}`,
+        total: String(50 - i),
+        children: [child("Sub", "1")],
+      })),
+    ];
+    const { rows } = categoryBreakdown(children);
+    expect(rows[0].label).toBe("Car");
+    expect(rows[0].children).toEqual([
+      { label: "Lease", amount: "70" },
+      { label: "Fuel", amount: "30" },
+    ]);
+    const other = rows[rows.length - 1];
+    expect(other.label).toBe("Other");
+    expect(other.children).toBeUndefined();
+  });
+
   it("returns no rows and a zero total for an empty section", () => {
     expect(categoryBreakdown([])).toEqual({ rows: [], total: "0" });
   });

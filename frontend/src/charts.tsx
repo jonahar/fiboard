@@ -3,7 +3,7 @@
 
 import { useState } from "react";
 import { axisTickIndexes } from "./axis-ticks";
-import { donutPercents } from "./donut-percent";
+import { donutSegments, shadeColor, type DonutRow } from "./donut-segments";
 import { formatCompactMoney, formatMoney } from "./format";
 
 // Palette lives in index.css as --chart-1..10 so themes can restyle it.
@@ -487,38 +487,67 @@ export function Donut({
   currency,
   total,
 }: {
-  rows: { label: string; amount: string; percent: string | null }[];
+  rows: DonutRow[];
   currency: string;
   total: string | null;
 }) {
-  const [hover, setHover] = useState<number | null>(null);
+  // Hover is a row, optionally narrowed to one outer-ring segment.
+  const [hover, setHover] = useState<{ row: number; sub: number | null } | null>(
+    null,
+  );
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const positive = rows.map((r) => Math.max(0, Number(r.amount)));
-  const sum = positive.reduce((a, b) => a + b, 0);
-  const radius = 70;
-  const circumference = 2 * Math.PI * radius;
-  let offset = 0;
-  const percents = donutPercents(rows);
-  const segments = rows.map((row, i) => {
-    const fraction = sum > 0 ? positive[i] / sum : 0;
-    const segment = {
-      row,
-      percent: percents[i],
-      fraction,
-      start: offset,
-      color: CHART_COLORS[i % CHART_COLORS.length],
-    };
-    offset += fraction;
-    return segment;
-  });
+  const { segments, hasNegativeChildren } = donutSegments(rows);
+  const twoRing = segments.some((s) => s.outer.length > 0);
   const hasNegative = rows.some((r) => Number(r.amount) < 0);
-  const hovered = hover !== null ? segments[hover] : null;
+  const positiveSum = rows.reduce((acc, r) => acc + Math.max(0, Number(r.amount)), 0);
+  const hovered = hover !== null ? segments[hover.row] : null;
+  const hoveredOuter =
+    hover !== null && hover.sub !== null && hovered
+      ? hovered.outer[hover.sub]
+      : null;
+  // A leaf row's outer segment is the row itself, so it hovers
+  // exactly like the inner slice.
+  const hoveredSub =
+    hoveredOuter && hoveredOuter.kind !== "leaf" ? hoveredOuter : null;
   const track = (e: React.MouseEvent) => {
     const rect = (e.currentTarget as Element)
       .closest("[data-donut]")
       ?.getBoundingClientRect();
     if (rect) setPos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
   };
+  // Single ring keeps the original geometry; two rings shrink the
+  // hole so both layers fit the same 180 viewBox.
+  const inner = twoRing ? { r: 45.6, w: 21.6 } : { r: 70, w: 26 };
+  const outer = { r: 65.4, w: 13.2 };
+  const ring = (
+    fraction: number,
+    start: number,
+    radius: number,
+    width: number,
+  ) => {
+    const circumference = 2 * Math.PI * radius;
+    return {
+      strokeWidth: width,
+      strokeDasharray: `${Math.max(0, fraction * circumference - 2)} ${circumference}`,
+      strokeDashoffset: -start * circumference,
+    };
+  };
+  const centerLabel = hoveredSub
+    ? hoveredSub.label === "(direct)"
+      ? hovered!.row.label
+      : hoveredSub.label
+    : hovered
+      ? hovered.row.label
+      : "Total";
+  const centerValue = hoveredSub
+    ? positiveSum > 0
+      ? `${((hoveredSub.amount / positiveSum) * 100).toFixed(1)}%`
+      : formatCompactMoney(hoveredSub.amount, currency)
+    : hovered
+      ? hovered.percent !== null
+        ? `${hovered.percent.toFixed(1)}%`
+        : formatCompactMoney(Number(hovered.row.amount), currency)
+      : formatCompactMoney(Number(total ?? 0), currency);
   return (
     <div
       data-donut
@@ -529,59 +558,99 @@ export function Donut({
       }}
     >
       <svg viewBox="0 0 180 180" className="h-60 w-60 shrink-0" role="img" aria-label="Allocation">
-        {segments.map(({ row, fraction, start, color }, i) =>
-          fraction > 0 ? (
+        {segments.map((segment, i) =>
+          segment.fraction > 0 ? (
             <circle
-              key={row.label}
+              key={`inner-${i}`}
               cx="90"
               cy="90"
-              r={radius}
+              r={inner.r}
               fill="none"
-              stroke={color}
-              strokeWidth={hover === i ? 32 : 26}
-              opacity={hover === null || hover === i ? 1 : 0.35}
-              strokeDasharray={`${Math.max(0, fraction * circumference - 2)} ${circumference}`}
-              strokeDashoffset={-start * circumference}
+              stroke={CHART_COLORS[i % CHART_COLORS.length]}
+              opacity={hover === null || hover.row === i ? 1 : 0.35}
               transform="rotate(-90 90 90)"
               className="cursor-pointer transition-all"
+              {...ring(
+                segment.fraction,
+                segment.start,
+                inner.r,
+                inner.w + (hover?.row === i && hover.sub === null ? (twoRing ? 3 : 6) : 0),
+              )}
               onMouseEnter={(e) => {
-                setHover(i);
+                setHover({ row: i, sub: null });
                 track(e);
               }}
               onMouseMove={track}
             />
           ) : null,
         )}
+        {segments.map((segment, i) =>
+          segment.outer.map((sub, j) =>
+            sub.fraction > 0 ? (
+              <circle
+                key={`outer-${i}-${j}`}
+                cx="90"
+                cy="90"
+                r={outer.r}
+                fill="none"
+                stroke={
+                  sub.shade === null
+                    ? CHART_COLORS[i % CHART_COLORS.length]
+                    : shadeColor(CHART_COLORS[i % CHART_COLORS.length], sub.shade)
+                }
+                opacity={
+                  hover === null || hover.row !== i
+                    ? hover === null
+                      ? 1
+                      : 0.35
+                    : hover.sub === null || hover.sub === j
+                      ? 1
+                      : 0.55
+                }
+                transform="rotate(-90 90 90)"
+                className="cursor-pointer transition-all"
+                {...ring(
+                  sub.fraction,
+                  sub.start,
+                  outer.r,
+                  outer.w + (hover?.row === i && hover.sub === j ? 3 : 0),
+                )}
+                onMouseEnter={(e) => {
+                  setHover({ row: i, sub: j });
+                  track(e);
+                }}
+                onMouseMove={track}
+              />
+            ) : null,
+          ),
+        )}
         <text x="90" y="86" textAnchor="middle" fontSize="11" fill="var(--color-muted)">
-          {hovered ? hovered.row.label : "Total"}
+          {centerLabel}
         </text>
         <text x="90" y="106" textAnchor="middle" fontSize="15" fontWeight="600" fill="var(--color-ink)">
-          {hovered
-            ? hovered.percent !== null
-              ? `${hovered.percent.toFixed(1)}%`
-              : formatCompactMoney(Number(hovered.row.amount), currency)
-            : formatCompactMoney(Number(total ?? 0), currency)}
+          {centerValue}
         </text>
       </svg>
-      {/* Two legend columns only when the card itself is wide enough
-          for label + amount + percent; in a half-width card they
-          truncate labels like "Groceries". */}
+      {/* Legend lists top-level rows only; sub-accounts are identified
+          by hovering the outer ring. Two columns only when the card
+          itself is wide enough for label + amount + percent; in a
+          half-width card they truncate labels like "Groceries". */}
       <ul className="grid w-full gap-x-6 gap-y-1.5 text-sm @[36rem]:grid-cols-2">
-        {segments.map(({ row, percent, color }, i) => (
+        {segments.map(({ row, percent }, i) => (
           <li
-            key={row.label}
+            key={`${row.label}-${i}`}
             className={`flex cursor-pointer items-baseline gap-2 rounded px-1 ${
-              hover === i ? "bg-canvas font-medium" : ""
+              hover?.row === i ? "bg-canvas font-medium" : ""
             }`}
             onMouseEnter={(e) => {
-              setHover(i);
+              setHover({ row: i, sub: null });
               track(e);
             }}
             onMouseMove={track}
           >
             <span
               className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-              style={{ background: color }}
+              style={{ background: CHART_COLORS[i % CHART_COLORS.length] }}
             />
             <span className="min-w-0 flex-1 truncate" title={row.label}>
               {row.label}
@@ -601,17 +670,43 @@ export function Donut({
           <div className="tabular flex items-center gap-1.5">
             <span
               className="inline-block h-2 w-2 rounded-full"
-              style={{ background: hovered.color }}
+              style={{
+                background:
+                  hoveredSub && hoveredSub.shade !== null
+                    ? shadeColor(
+                        CHART_COLORS[hover!.row % CHART_COLORS.length],
+                        hoveredSub.shade,
+                      )
+                    : CHART_COLORS[hover!.row % CHART_COLORS.length],
+              }}
             />
-            <span className="font-medium">{hovered.row.label}</span>
+            <span className="font-medium">
+              {hoveredSub
+                ? `${hovered.row.label} · ${hoveredSub.label}`
+                : hovered.row.label}
+            </span>
           </div>
           <div className="tabular mt-0.5">
-            {formatMoney(hovered.row.amount, currency)}
-            {hovered.percent !== null
-              ? ` · ${hovered.percent.toFixed(1)}% of ${
-                  hasNegative ? "positive groups" : "total"
-                }`
-              : ""}
+            {hoveredSub ? (
+              <>
+                {formatMoney(String(hoveredSub.amount), currency)}
+                {Number(hovered.row.amount) > 0
+                  ? ` · ${((hoveredSub.amount / Number(hovered.row.amount)) * 100).toFixed(1)}% of ${hovered.row.label}`
+                  : ""}
+                {positiveSum > 0
+                  ? ` · ${((hoveredSub.amount / positiveSum) * 100).toFixed(1)}% of total`
+                  : ""}
+              </>
+            ) : (
+              <>
+                {formatMoney(hovered.row.amount, currency)}
+                {hovered.percent !== null
+                  ? ` · ${hovered.percent.toFixed(1)}% of ${
+                      hasNegative ? "positive groups" : "total"
+                    }`
+                  : ""}
+              </>
+            )}
           </div>
         </div>
       )}
@@ -620,6 +715,11 @@ export function Donut({
           Negative groups are listed but not drawn as slices; percents
           are shares of the positive groups. Consider value = "absolute"
           for this widget.
+        </p>
+      )}
+      {hasNegativeChildren && (
+        <p className="w-full text-xs text-warn-ink">
+          Negative sub-accounts are not drawn in the outer ring.
         </p>
       )}
     </div>
