@@ -99,6 +99,12 @@ html[data-theme="editorial"] {
   --chart-10: #31517a;
 }
 
+html {
+  /* Reserve the scrollbar track so content shrinking/growing across
+     the viewport height doesn't shift the layout sideways. */
+  scrollbar-gutter: stable;
+}
+
 body {
   background: var(--color-canvas);
   color: var(--color-ink);

@@ -419,6 +419,7 @@ function useConversionWarnings() {
     queryFn: () =>
       api.balanceSheet({ conversion: "market", currency: status?.default_currency }),
     enabled: !!status,
+    placeholderData: keepPreviousData,
     select: (data) => data.warnings,
   });
 }
@@ -429,6 +430,7 @@ function useDiagnostics() {
     queryKey: ["diagnostics", status?.snapshot_id],
     queryFn: api.diagnostics,
     enabled: !!status,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -789,7 +791,11 @@ function ReportControls({
         ))}
       </div>
       )}
-      {conversion !== "units" && (
+      {conversion === "units" ? (
+        // Placeholder keeps the toolbar layout (and page scroll
+        // position) stable when the currency box hides in units mode.
+        <div aria-hidden="true" className="h-[34px] w-32" />
+      ) : (
         <CurrencyCombobox
           value={currency}
           currencies={status?.conversion_currencies ?? [currency]}
@@ -1053,6 +1059,9 @@ function BalanceSheetPage() {
     queryFn: () =>
       api.balanceSheet({ as_of: search.as_of, conversion, currency }),
     enabled: !!status,
+    // Keep previous report mounted while controls refetch; unmounting
+    // collapses page height and the browser clamps scroll position.
+    placeholderData: keepPreviousData,
   });
   const data = query.data;
   const totals = (data?.totals ?? {}) as Record<string, string | boolean | null>;
@@ -1175,6 +1184,7 @@ function HoldingsPage() {
     queryKey: ["holdings", search.as_of, currency, status?.snapshot_id],
     queryFn: () => api.holdings({ as_of: search.as_of, currency }),
     enabled: !!status,
+    placeholderData: keepPreviousData,
   });
   const data = query.data;
   const totals = (data?.totals ?? {}) as Record<string, string | boolean | null>;
@@ -1355,6 +1365,7 @@ function CommoditiesPage() {
     queryKey: ["commodities", status?.snapshot_id],
     queryFn: api.commodities,
     enabled: !!status,
+    placeholderData: keepPreviousData,
   });
   const needle = (search.q ?? "").trim().toLowerCase();
   const rows = (query.data?.commodities ?? []).filter(
@@ -1726,6 +1737,7 @@ function IncomeStatementPage() {
     queryFn: () =>
       api.incomeStatement({ ...range, conversion, currency, tag: search.tag }),
     enabled: !!status,
+    placeholderData: keepPreviousData,
   });
   const data = query.data;
   const totals = (data?.totals ?? {}) as Record<string, string | boolean | null>;
@@ -2311,6 +2323,7 @@ function JournalPage() {
     getNextPageParam: (last, pages) =>
       pages.length * pageSize < last.total ? pages.length * pageSize : undefined,
     enabled: !!status,
+    placeholderData: keepPreviousData,
   });
   const transactions: Transaction[] =
     query.data?.pages.flatMap((page) => page.transactions) ?? [];
