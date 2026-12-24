@@ -522,7 +522,7 @@ export function Donut({
   return (
     <div
       data-donut
-      className="@container relative flex flex-1 flex-col items-center justify-center gap-4"
+      className="@container relative flex flex-1 flex-col items-center gap-4"
       onMouseLeave={() => {
         setHover(null);
         setPos(null);
