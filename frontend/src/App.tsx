@@ -37,6 +37,7 @@ import {
   type HoldingsSortKey,
   type SortDirection,
 } from "./holdings-sort";
+import { scrollOptionIntoView } from "./scroll-option";
 import { parseTreeSort, sortSections, type TreeSort } from "./tree-sort";
 import logoMark from "./logo-mark.svg";
 
@@ -638,9 +639,7 @@ function CurrencyCombobox({
   }, [value, open]);
 
   useEffect(() => {
-    listRef.current
-      ?.querySelector(`[data-index="${highlight}"]`)
-      ?.scrollIntoView({ block: "nearest" });
+    scrollOptionIntoView(listRef.current, highlight);
   }, [highlight, open]);
 
   const openList = () => {
@@ -1065,7 +1064,7 @@ function BalanceSheetPage() {
       <ReportControls
         search={search}
         dateField="as_of"
-        onChange={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }) })}
+        onChange={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }), resetScroll: false })}
       />
       {query.isLoading && <p className="text-muted">Loading…</p>}
       {query.isError && <p className="text-error-ink">Failed to load balance sheet.</p>}
@@ -1087,6 +1086,7 @@ function BalanceSheetPage() {
             onSortChange={(sort) =>
               void navigate({
                 search: (s) => ({ ...s, sort: sort === "name" ? undefined : sort }),
+                resetScroll: false,
               })
             }
           >
@@ -1199,6 +1199,7 @@ function HoldingsPage() {
         dir: isDefault ? undefined : nextDirection,
       }),
       replace: true,
+      resetScroll: false,
     });
   };
   const th =
@@ -1211,7 +1212,7 @@ function HoldingsPage() {
         search={search}
         dateField="as_of"
         showConversion={false}
-        onChange={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }) })}
+        onChange={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }), resetScroll: false })}
       />
       {query.isLoading && <p className="text-muted">Loading…</p>}
       {query.isError && <p className="text-error-ink">Failed to load holdings.</p>}
@@ -1380,6 +1381,7 @@ function CommoditiesPage() {
             void navigate({
               search: { q: e.target.value || undefined },
               replace: true,
+              resetScroll: false,
             })
           }
           className="w-full max-w-sm rounded-lg bg-card px-3 py-2 text-sm ring-1 ring-line outline-none focus:ring-accent"
@@ -1743,6 +1745,7 @@ function IncomeStatementPage() {
             onClick={() =>
               void navigate({
                 search: (s) => ({ ...s, preset: value, from: undefined, to: undefined }),
+                resetScroll: false,
               })
             }
             className={`rounded-full px-3 py-1 text-sm ring-1 ring-line transition ${
@@ -1759,7 +1762,7 @@ function IncomeStatementPage() {
         search={{ ...search, conversion, from: range.from, to: range.to }}
         dateField="range"
         conversionModes={["market", "units"]}
-        onChange={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }) })}
+        onChange={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }), resetScroll: false })}
       >
         <FuzzyAutocomplete
           value={search.tag ?? ""}
@@ -1767,7 +1770,7 @@ function IncomeStatementPage() {
           label="Tag"
           placeholder="Tag…"
           widthClass="w-44"
-          onChange={(tag) => void navigate({ search: (s) => ({ ...s, tag }) })}
+          onChange={(tag) => void navigate({ search: (s) => ({ ...s, tag }), resetScroll: false })}
           inputClass="rounded-full bg-card px-3 py-1.5 text-sm ring-1 ring-line outline-none focus:ring-accent"
         />
         {search.tag && (
@@ -1776,7 +1779,7 @@ function IncomeStatementPage() {
             <button
               className="text-accent underline"
               onClick={() =>
-                void navigate({ search: (s) => ({ ...s, tag: undefined }) })
+                void navigate({ search: (s) => ({ ...s, tag: undefined }), resetScroll: false })
               }
             >
               Clear
@@ -1805,6 +1808,7 @@ function IncomeStatementPage() {
             onSortChange={(sort) =>
               void navigate({
                 search: (s) => ({ ...s, sort: sort === "name" ? undefined : sort }),
+                resetScroll: false,
               })
             }
           />
@@ -1862,9 +1866,7 @@ function FuzzyAutocomplete({
   }, [value, open]);
 
   useEffect(() => {
-    listRef.current
-      ?.querySelector(`[data-index="${highlight}"]`)
-      ?.scrollIntoView({ block: "nearest" });
+    scrollOptionIntoView(listRef.current, highlight);
   }, [highlight, open]);
 
   const select = (item: string) => {
@@ -2169,7 +2171,7 @@ function DashboardPage() {
     search.ie_granularity ??
     (iePeriod === "5y" || iePeriod === "all" ? "yearly" : "monthly");
   const patch = (p: DashboardSearch) =>
-    void navigate({ search: (s) => ({ ...s, ...p }) });
+    void navigate({ search: (s) => ({ ...s, ...p }), resetScroll: false });
   const inputClass =
     "rounded-full bg-card px-3 py-1.5 text-sm ring-1 ring-line outline-none focus:ring-accent";
   const lastPoint = data?.overview.net_worth[data.overview.net_worth.length - 1];
@@ -2325,7 +2327,7 @@ function JournalPage() {
   const inputClass =
     "rounded-full bg-card px-3 py-1.5 text-sm ring-1 ring-line outline-none focus:ring-accent";
   const patch = (p: JournalSearch) =>
-    void navigate({ search: (s) => ({ ...s, ...p }) });
+    void navigate({ search: (s) => ({ ...s, ...p }), resetScroll: false });
 
   return (
     <>
@@ -2374,7 +2376,7 @@ function JournalPage() {
         {(search.account || search.tag || search.q || search.from || search.to) && (
           <button
             className="text-sm text-accent underline"
-            onClick={() => void navigate({ search: {} })}
+            onClick={() => void navigate({ search: {}, resetScroll: false })}
           >
             Clear filters
           </button>
