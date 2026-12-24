@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     status = service.status()
     print(f"FiBoard serving {status['title']} ({status['transaction_count']} transactions)")
     if status["diagnostics_count"]:
-        print(f"  {status['diagnostics_count']} diagnostic(s) — see the warnings page in the UI")
+        print(f"  {status['diagnostics_count']} diagnostic(s) — see the Diagnostics page in the UI")
     print(f"  http://{args.host}:{args.port}{prefix}/")
 
     import uvicorn
