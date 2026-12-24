@@ -15,11 +15,7 @@
   <a href="https://pypi.org/project/fiboard/"><img src="https://img.shields.io/pypi/v/fiboard.svg" alt="PyPI version" /></a>
   <a href="https://pypi.org/project/fiboard/"><img src="https://img.shields.io/pypi/pyversions/fiboard.svg" alt="Python versions" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT license" /></a>
-  <br />
   <img src="https://img.shields.io/badge/Beancount-3-4B8BBE" alt="Beancount 3" />
-  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&amp;logoColor=white" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&amp;logoColor=black" alt="React 19" />
-  <img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript" />
 </p>
 
 FiBoard runs against a ledger file on your own machine — no accounts, no
