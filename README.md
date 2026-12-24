@@ -14,7 +14,7 @@
   <a href="https://github.com/jonahar/fiboard/actions/workflows/ci.yml"><img src="https://github.com/jonahar/fiboard/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://pypi.org/project/fiboard/"><img src="https://img.shields.io/pypi/v/fiboard.svg" alt="PyPI version" /></a>
   <a href="https://pypi.org/project/fiboard/"><img src="https://img.shields.io/pypi/pyversions/fiboard.svg" alt="Python versions" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/jonahar/fiboard.svg" alt="MIT license" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT license" /></a>
   <br />
   <img src="https://img.shields.io/badge/Beancount-3-4B8BBE" alt="Beancount 3" />
   <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&amp;logoColor=white" alt="FastAPI" />
