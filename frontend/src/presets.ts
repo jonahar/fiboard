@@ -2,21 +2,6 @@ import { localIsoDate } from "./format";
 
 const MONTH_VALUE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-function monthValue(year: number, monthIndex: number): string {
-  return `${year}-${String(monthIndex + 1).padStart(2, "0")}`;
-}
-
-/** "YYYY-MM" for the previous calendar month. */
-export function previousMonthValue(now: Date = new Date()): string {
-  const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  return monthValue(prev.getFullYear(), prev.getMonth());
-}
-
-/** "YYYY-MM" for the current calendar month. */
-export function currentMonthValue(now: Date = new Date()): string {
-  return monthValue(now.getFullYear(), now.getMonth());
-}
-
 /** The "YYYY-MM" month a range covers exactly, end to end, or
  * undefined when the range is not precisely one whole month. */
 export function wholeMonthValue(range: {

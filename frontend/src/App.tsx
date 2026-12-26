@@ -32,10 +32,8 @@ import { searchAccounts } from "./account-search";
 import { filterCurrencies } from "./currency";
 import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
 import {
-  currentMonthValue,
   monthLabel,
   presetRange,
-  previousMonthValue,
   wholeMonthRange,
   wholeMonthValue,
 } from "./presets";
@@ -783,36 +781,11 @@ function ReportControls({
   const currency = search.currency ?? status?.default_currency ?? "";
   const inputClass =
     "rounded-full bg-card px-3 py-1.5 text-sm ring-1 ring-line outline-none focus:ring-accent";
+  // Time-span controls first, then the rest (conversion, currency,
+  // and any page-specific children such as the tag filter), with a
+  // wider gap between the two groups.
   return (
     <div className="mb-6 flex flex-wrap items-center gap-2">
-      {showConversion && (
-      <div className="flex rounded-full bg-card p-1 ring-1 ring-line">
-        {conversionModes.map((mode) => (
-          <button
-            key={mode}
-            onClick={() => onChange({ conversion: mode })}
-            className={`rounded-full px-3 py-1 text-sm capitalize transition ${
-              conversion === mode ? "bg-accent-soft font-medium text-accent" : "text-muted"
-            }`}
-          >
-            {mode}
-          </button>
-        ))}
-      </div>
-      )}
-      {conversion === "units" ? (
-        // Placeholder keeps the toolbar layout (and page scroll
-        // position) stable when the currency box hides in units mode.
-        <div aria-hidden="true" className="h-[34px] w-32" />
-      ) : (
-        <CurrencyCombobox
-          value={currency}
-          currencies={status?.conversion_currencies ?? [currency]}
-          pinned={status?.operating_currencies ?? []}
-          onChange={(c) => onChange({ currency: c })}
-          inputClass={inputClass}
-        />
-      )}
       {dateField === "as_of" ? (
         <label className="flex items-center gap-2 text-sm text-muted">
           As of
@@ -845,11 +818,39 @@ function ReportControls({
           </label>
         </>
       )}
+      <div aria-hidden="true" className="w-6" />
+      {showConversion && (
+        <div className="flex rounded-full bg-card p-1 ring-1 ring-line">
+          {conversionModes.map((mode) => (
+            <button
+              key={mode}
+              onClick={() => onChange({ conversion: mode })}
+              className={`rounded-full px-3 py-1 text-sm capitalize transition ${
+                conversion === mode ? "bg-accent-soft font-medium text-accent" : "text-muted"
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+      )}
+      {conversion === "units" ? (
+        // Placeholder keeps the toolbar layout (and page scroll
+        // position) stable when the currency box hides in units mode.
+        <div aria-hidden="true" className="h-[34px] w-32" />
+      ) : (
+        <CurrencyCombobox
+          value={currency}
+          currencies={status?.conversion_currencies ?? [currency]}
+          pinned={status?.operating_currencies ?? []}
+          onChange={(c) => onChange({ currency: c })}
+          inputClass={inputClass}
+        />
+      )}
       {children}
     </div>
   );
 }
-
 /** Segmented Name | Amount ↓ | Amount ↑ control for account trees. */
 function TreeSortControl({
   value,
@@ -1738,13 +1739,19 @@ function IncomeStatementPage() {
     ["last-12-months", "Last 12 months"],
     ["all", "All time"],
   ] as const;
-  // Whole month is not a preset state: its button opens the native
-  // month picker, and choosing a month sets the From/To range. The
-  // button stays highlighted, labeled with the month, whenever the
-  // current range is exactly one whole month.
+  // Whole month is not a preset state: its button opens a month
+  // picker, and choosing a month sets the From/To range. The button
+  // stays highlighted, labeled with the month, whenever the current
+  // range is exactly one whole month, and the picker reopens on
+  // that month, highlighted. (A native month input cannot do both:
+  // pre-selecting the month makes clicking it fire no change event,
+  // and clearing it loses the selection.)
   const selectedWholeMonth = wholeMonthValue(range);
-  const monthInputRef = useRef<HTMLInputElement>(null);
-  const applyWholeMonth = (month: string) =>
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
+  const [pickerYear, setPickerYear] = useState(() => new Date().getFullYear());
+  const monthPickerRef = useRef<HTMLSpanElement>(null);
+  const applyWholeMonth = (month: string) => {
+    setMonthPickerOpen(false);
     void navigate({
       search: (s) => ({
         ...s,
@@ -1753,68 +1760,130 @@ function IncomeStatementPage() {
       }),
       resetScroll: false,
     });
-  const openMonthPicker = () => {
-    const input = monthInputRef.current;
-    try {
-      if (!input?.showPicker) throw new Error("no month picker");
-      // Clear the value first: with a month pre-selected, clicking
-      // that same month in the picker fires no change event, so
-      // nothing would happen. Empty, every pick counts.
-      input.value = "";
-      input.showPicker();
-    } catch {
-      // Browsers without a month picker (Safari): fall back to the
-      // previous month, the old Last month behavior.
-      applyWholeMonth(previousMonthValue());
-    }
   };
+  const toggleMonthPicker = () => {
+    if (!monthPickerOpen) {
+      setPickerYear(
+        selectedWholeMonth
+          ? Number(selectedWholeMonth.slice(0, 4))
+          : new Date().getFullYear(),
+      );
+    }
+    setMonthPickerOpen(!monthPickerOpen);
+  };
+  useEffect(() => {
+    if (!monthPickerOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!monthPickerRef.current?.contains(e.target as Node)) {
+        setMonthPickerOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMonthPickerOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [monthPickerOpen]);
+  const now = new Date();
+  const monthNames = Array.from({ length: 12 }, (_, i) =>
+    new Date(2000, i, 1).toLocaleDateString("en-US", { month: "short" }),
+  );
   return (
     <>
       <h1 className="mb-4 text-xl font-semibold">Income Statement</h1>
-      {/* Period presets sit apart from the controls row below
-          (conversion, currency, From/To, tag). */}
-      <div className="mb-5 flex flex-wrap items-center gap-2">
-        {presets.map(([value, label]) => (
-          <button
-            key={value}
-            onClick={() =>
-              value === "whole-month"
-                ? openMonthPicker()
-                : void navigate({
-                    search: (s) => ({
-                      ...s,
-                      preset: value,
-                      from: undefined,
-                      to: undefined,
-                    }),
-                    resetScroll: false,
-                  })
-            }
-            className={`rounded-full px-3 py-1 text-sm ring-1 ring-line transition ${
-              value === "whole-month"
-                ? selectedWholeMonth
-                  ? "bg-accent-soft font-medium text-accent"
-                  : "bg-card text-muted"
-                : (search.preset ?? "ytd") === value && !search.from
-                  ? "bg-accent-soft font-medium text-accent"
-                  : "bg-card text-muted"
-            }`}
-          >
-            {value === "whole-month" && selectedWholeMonth
-              ? `Whole month · ${monthLabel(selectedWholeMonth)}`
-              : label}
-          </button>
-        ))}
-        <input
-          ref={monthInputRef}
-          type="month"
-          aria-label="Whole month"
-          className="sr-only"
-          max={currentMonthValue()}
-          onChange={(e) => {
-            if (e.target.value) applyWholeMonth(e.target.value);
-          }}
-        />
+      {/* Period presets, directly above the From/To fields: the
+          time-span controls form one group, the rest follow. */}
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        {presets.map(([value, label]) => {
+          const button = (
+            <button
+              onClick={() =>
+                value === "whole-month"
+                  ? toggleMonthPicker()
+                  : void navigate({
+                      search: (s) => ({
+                        ...s,
+                        preset: value,
+                        from: undefined,
+                        to: undefined,
+                      }),
+                      resetScroll: false,
+                    })
+              }
+              className={`rounded-full px-3 py-1 text-sm ring-1 ring-line transition ${
+                value === "whole-month"
+                  ? selectedWholeMonth
+                    ? "bg-accent-soft font-medium text-accent"
+                    : "bg-card text-muted"
+                  : (search.preset ?? "ytd") === value && !search.from
+                    ? "bg-accent-soft font-medium text-accent"
+                    : "bg-card text-muted"
+              }`}
+            >
+              {value === "whole-month" && selectedWholeMonth
+                ? `Whole month · ${monthLabel(selectedWholeMonth)}`
+                : label}
+            </button>
+          );
+          if (value !== "whole-month") {
+            return <span key={value}>{button}</span>;
+          }
+          return (
+            <span key={value} ref={monthPickerRef} className="relative">
+              {button}
+              {monthPickerOpen && (
+                <span className="absolute top-full left-0 z-20 mt-2 block w-64 rounded-xl bg-card p-3 shadow-lg ring-1 ring-line">
+                  <span className="mb-2 flex items-center justify-between">
+                    <button
+                      aria-label="Previous year"
+                      title="Previous year"
+                      onClick={() => setPickerYear(pickerYear - 1)}
+                      className="rounded-full px-2 py-0.5 text-sm text-muted transition hover:bg-accent-soft hover:text-accent"
+                    >
+                      ‹
+                    </button>
+                    <span className="text-sm font-medium">{pickerYear}</span>
+                    <button
+                      aria-label="Next year"
+                      title="Next year"
+                      disabled={pickerYear >= now.getFullYear()}
+                      onClick={() => setPickerYear(pickerYear + 1)}
+                      className="rounded-full px-2 py-0.5 text-sm text-muted transition hover:bg-accent-soft hover:text-accent disabled:opacity-40 disabled:hover:bg-transparent"
+                    >
+                      ›
+                    </button>
+                  </span>
+                  <span className="grid grid-cols-3 gap-1">
+                    {monthNames.map((name, i) => {
+                      const month = `${pickerYear}-${String(i + 1).padStart(2, "0")}`;
+                      const future =
+                        pickerYear > now.getFullYear() ||
+                        (pickerYear === now.getFullYear() && i > now.getMonth());
+                      return (
+                        <button
+                          key={month}
+                          disabled={future}
+                          onClick={() => applyWholeMonth(month)}
+                          className={`rounded-lg px-2 py-1.5 text-sm transition ${
+                            month === selectedWholeMonth
+                              ? "bg-accent-soft font-medium text-accent"
+                              : "text-muted hover:bg-accent-soft/60 hover:text-ink"
+                          } disabled:opacity-40 disabled:hover:bg-transparent`}
+                        >
+                          {name}
+                        </button>
+                      );
+                    })}
+                  </span>
+                </span>
+              )}
+            </span>
+          );
+        })}
       </div>
       <ReportControls
         search={{ ...search, conversion, from: range.from, to: range.to }}

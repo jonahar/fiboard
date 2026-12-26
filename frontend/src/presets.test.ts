@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  currentMonthValue,
   monthLabel,
   presetRange,
-  previousMonthValue,
   wholeMonthRange,
   wholeMonthValue,
 } from "./presets";
@@ -47,11 +45,6 @@ describe("presetRange", () => {
       from: "2026-02-01",
       to: "2026-02-28",
     });
-  });
-
-  it("month values cross year boundaries", () => {
-    expect(previousMonthValue(new Date(2027, 0, 15))).toBe("2026-12");
-    expect(currentMonthValue(new Date(2026, 11, 26))).toBe("2026-12");
   });
 
   it("recognizes a range that is exactly one whole month", () => {
