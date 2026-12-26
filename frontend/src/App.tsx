@@ -30,7 +30,8 @@ import { Donut, GroupedBars, LineChart } from "./charts";
 import { priceChartSeries } from "./commodity-chart";
 import { searchAccounts } from "./account-search";
 import { filterCurrencies } from "./currency";
-import { formatMoney, formatPercent, formatUnits, localIsoDate, todayIso } from "./format";
+import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
+import { presetRange } from "./presets";
 import {
   defaultDirection,
   isHoldingsSortKey,
@@ -1697,25 +1698,6 @@ function CommodityPage() {
   );
 }
 
-function presetRange(preset: string | undefined): { from?: string; to?: string } {
-  const now = new Date();
-  const iso = localIsoDate;
-  switch (preset) {
-    case "month":
-      return { from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: iso(now) };
-    case "last-12-months": {
-      const start = new Date(now);
-      start.setFullYear(start.getFullYear() - 1);
-      start.setDate(start.getDate() + 1);
-      return { from: iso(start), to: iso(now) };
-    }
-    case "all":
-      return { from: "1970-01-01", to: iso(now) };
-    default:
-      return { from: `${now.getFullYear()}-01-01`, to: iso(now) };
-  }
-}
-
 function IncomeStatementPage() {
   const search = incomeRoute.useSearch();
   const navigate = useNavigate({ from: incomeRoute.fullPath });
@@ -1745,6 +1727,7 @@ function IncomeStatementPage() {
   const presets = [
     ["ytd", "Year to date"],
     ["month", "This month"],
+    ["last-month", "Last month"],
     ["last-12-months", "Last 12 months"],
     ["all", "All time"],
   ] as const;
