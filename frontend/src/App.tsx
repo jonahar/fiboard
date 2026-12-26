@@ -1757,6 +1757,10 @@ function IncomeStatementPage() {
     const input = monthInputRef.current;
     try {
       if (!input?.showPicker) throw new Error("no month picker");
+      // Clear the value first: with a month pre-selected, clicking
+      // that same month in the picker fires no change event, so
+      // nothing would happen. Empty, every pick counts.
+      input.value = "";
       input.showPicker();
     } catch {
       // Browsers without a month picker (Safari): fall back to the
@@ -1806,7 +1810,6 @@ function IncomeStatementPage() {
           type="month"
           aria-label="Whole month"
           className="sr-only"
-          value={selectedWholeMonth ?? previousMonthValue()}
           max={currentMonthValue()}
           onChange={(e) => {
             if (e.target.value) applyWholeMonth(e.target.value);
