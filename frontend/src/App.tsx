@@ -65,8 +65,6 @@ interface ReportSearch {
 }
 interface IncomeSearch extends ReportSearch {
   tag?: string;
-  /** Selected month ("YYYY-MM") for the whole-month preset. */
-  month?: string;
 }
 interface HoldingsSearch extends ReportSearch {
   sort?: string;
@@ -1717,7 +1715,7 @@ function IncomeStatementPage() {
   const range =
     search.from || search.to
       ? { from: search.from, to: search.to }
-      : presetRange(search.preset, new Date(), search.month);
+      : presetRange(search.preset);
   const query = useQuery({
     // Sort is client-side only; keep it out of the key to avoid refetching.
     queryKey: [
@@ -1743,9 +1741,7 @@ function IncomeStatementPage() {
   // Whole month is not a preset state: its button opens the native
   // month picker, and choosing a month sets the From/To range. The
   // button stays highlighted, labeled with the month, whenever the
-  // current range is exactly one whole month. Old
-  // ?preset=whole-month&month= and ?preset=last-month links resolve
-  // to such a range through presetRange, so they keep working.
+  // current range is exactly one whole month.
   const selectedWholeMonth = wholeMonthValue(range);
   const monthInputRef = useRef<HTMLInputElement>(null);
   const applyWholeMonth = (month: string) =>
@@ -1754,7 +1750,6 @@ function IncomeStatementPage() {
         ...s,
         ...wholeMonthRange(month),
         preset: undefined,
-        month: undefined,
       }),
       resetScroll: false,
     });
@@ -1785,7 +1780,6 @@ function IncomeStatementPage() {
                     search: (s) => ({
                       ...s,
                       preset: value,
-                      month: undefined,
                       from: undefined,
                       to: undefined,
                     }),

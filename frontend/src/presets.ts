@@ -6,8 +6,7 @@ function monthValue(year: number, monthIndex: number): string {
   return `${year}-${String(monthIndex + 1).padStart(2, "0")}`;
 }
 
-/** "YYYY-MM" for the previous calendar month, the whole-month
- * preset's default selection. */
+/** "YYYY-MM" for the previous calendar month. */
 export function previousMonthValue(now: Date = new Date()): string {
   const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   return monthValue(prev.getFullYear(), prev.getMonth());
@@ -38,14 +37,9 @@ export function monthLabel(value: string): string {
   });
 }
 
-/** Inclusive range covering one whole calendar month. An absent or
- * malformed month value falls back to the previous month. */
-export function wholeMonthRange(
-  month: string | undefined,
-  now: Date = new Date(),
-): { from: string; to: string } {
-  const value = month && MONTH_VALUE.test(month) ? month : previousMonthValue(now);
-  const [year, monthNumber] = value.split("-").map(Number);
+/** Inclusive range covering one whole calendar month. */
+export function wholeMonthRange(month: string): { from: string; to: string } {
+  const [year, monthNumber] = month.split("-").map(Number);
   return {
     from: localIsoDate(new Date(year, monthNumber - 1, 1)),
     // Day 0 of the next month is this month's last day.
@@ -54,22 +48,18 @@ export function wholeMonthRange(
 }
 
 /** Date range for an income-statement period preset, inclusive at
- * both ends. "This month" runs from the 1st to today; "Whole month"
- * covers the selected calendar month end to end (default: the
- * previous month; "last-month" is its old name, kept working).
- * Unknown presets fall back to year to date, the page default. */
+ * both ends. "This month" runs from the 1st to today. Whole month
+ * is not a preset: its button opens a month picker and sets the
+ * From/To range directly. Unknown presets fall back to year to
+ * date, the page default. */
 export function presetRange(
   preset: string | undefined,
   now: Date = new Date(),
-  month?: string,
 ): { from?: string; to?: string } {
   const iso = localIsoDate;
   switch (preset) {
     case "month":
       return { from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: iso(now) };
-    case "whole-month":
-    case "last-month":
-      return wholeMonthRange(month, now);
     case "last-12-months": {
       const start = new Date(now);
       start.setFullYear(start.getFullYear() - 1);
