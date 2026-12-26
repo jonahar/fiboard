@@ -18,11 +18,24 @@ export function currentMonthValue(now: Date = new Date()): string {
   return monthValue(now.getFullYear(), now.getMonth());
 }
 
-/** Shift a "YYYY-MM" month value by whole months. */
-export function shiftMonth(value: string, delta: number): string {
+/** The "YYYY-MM" month a range covers exactly, end to end, or
+ * undefined when the range is not precisely one whole month. */
+export function wholeMonthValue(range: {
+  from?: string;
+  to?: string;
+}): string | undefined {
+  const match = range.from?.match(/^(\d{4}-\d{2})-01$/);
+  if (!match || !MONTH_VALUE.test(match[1])) return undefined;
+  return wholeMonthRange(match[1]).to === range.to ? match[1] : undefined;
+}
+
+/** Short label for a "YYYY-MM" month value, e.g. "Nov 2026". */
+export function monthLabel(value: string): string {
   const [year, month] = value.split("-").map(Number);
-  const shifted = new Date(year, month - 1 + delta, 1);
-  return monthValue(shifted.getFullYear(), shifted.getMonth());
+  return new Date(year, month - 1, 1).toLocaleDateString("en-US", {
+    month: "short",
+    year: "numeric",
+  });
 }
 
 /** Inclusive range covering one whole calendar month. An absent or

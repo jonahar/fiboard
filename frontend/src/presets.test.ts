@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   currentMonthValue,
+  monthLabel,
   presetRange,
   previousMonthValue,
-  shiftMonth,
   wholeMonthRange,
+  wholeMonthValue,
 } from "./presets";
 
 describe("presetRange", () => {
@@ -83,12 +84,23 @@ describe("presetRange", () => {
     }
   });
 
-  it("month values shift across year boundaries", () => {
+  it("month values cross year boundaries", () => {
     expect(previousMonthValue(new Date(2027, 0, 15))).toBe("2026-12");
     expect(currentMonthValue(new Date(2026, 11, 26))).toBe("2026-12");
-    expect(shiftMonth("2026-12", 1)).toBe("2027-01");
-    expect(shiftMonth("2027-01", -1)).toBe("2026-12");
-    expect(shiftMonth("2026-11", -12)).toBe("2025-11");
+  });
+
+  it("recognizes a range that is exactly one whole month", () => {
+    expect(wholeMonthValue({ from: "2026-11-01", to: "2026-11-30" })).toBe("2026-11");
+    expect(wholeMonthValue({ from: "2024-02-01", to: "2024-02-29" })).toBe("2024-02");
+    expect(wholeMonthValue({ from: "2026-11-01", to: "2026-11-29" })).toBeUndefined();
+    expect(wholeMonthValue({ from: "2026-11-02", to: "2026-11-30" })).toBeUndefined();
+    expect(wholeMonthValue({ from: "2026-01-01", to: "2026-12-26" })).toBeUndefined();
+    expect(wholeMonthValue({})).toBeUndefined();
+  });
+
+  it("labels a month value", () => {
+    expect(monthLabel("2026-11")).toBe("Nov 2026");
+    expect(monthLabel("2027-01")).toBe("Jan 2027");
   });
 
   it("last 12 months trails to today", () => {

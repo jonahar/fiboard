@@ -33,9 +33,11 @@ import { filterCurrencies } from "./currency";
 import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
 import {
   currentMonthValue,
+  monthLabel,
   presetRange,
   previousMonthValue,
-  shiftMonth,
+  wholeMonthRange,
+  wholeMonthValue,
 } from "./presets";
 import {
   defaultDirection,
@@ -1738,81 +1740,84 @@ function IncomeStatementPage() {
     ["last-12-months", "Last 12 months"],
     ["all", "All time"],
   ] as const;
-  // "last-month" is the whole-month preset's old name; old links keep
-  // working and show the picker with the previous month selected.
-  const wholeMonthActive =
-    (search.preset === "whole-month" || search.preset === "last-month") &&
-    !search.from;
-  const selectedMonth = search.month ?? previousMonthValue();
-  const selectMonth = (month: string) =>
+  // Whole month is not a preset state: its button opens the native
+  // month picker, and choosing a month sets the From/To range. The
+  // button stays highlighted, labeled with the month, whenever the
+  // current range is exactly one whole month. Old
+  // ?preset=whole-month&month= and ?preset=last-month links resolve
+  // to such a range through presetRange, so they keep working.
+  const selectedWholeMonth = wholeMonthValue(range);
+  const monthInputRef = useRef<HTMLInputElement>(null);
+  const applyWholeMonth = (month: string) =>
     void navigate({
-      search: (s) => ({ ...s, preset: "whole-month", month, from: undefined, to: undefined }),
+      search: (s) => ({
+        ...s,
+        ...wholeMonthRange(month),
+        preset: undefined,
+        month: undefined,
+      }),
       resetScroll: false,
     });
+  const openMonthPicker = () => {
+    const input = monthInputRef.current;
+    try {
+      if (!input?.showPicker) throw new Error("no month picker");
+      input.showPicker();
+    } catch {
+      // Browsers without a month picker (Safari): fall back to the
+      // previous month, the old Last month behavior.
+      applyWholeMonth(previousMonthValue());
+    }
+  };
   return (
     <>
       <h1 className="mb-4 text-xl font-semibold">Income Statement</h1>
-      <div className="mb-2 flex flex-wrap items-center gap-1">
+      {/* Period presets sit apart from the controls row below
+          (conversion, currency, From/To, tag). */}
+      <div className="mb-5 flex flex-wrap items-center gap-2">
         {presets.map(([value, label]) => (
           <button
             key={value}
             onClick={() =>
-              void navigate({
-                search: (s) => ({
-                  ...s,
-                  preset: value,
-                  month:
-                    value === "whole-month"
-                      ? (s.month ?? previousMonthValue())
-                      : undefined,
-                  from: undefined,
-                  to: undefined,
-                }),
-                resetScroll: false,
-              })
+              value === "whole-month"
+                ? openMonthPicker()
+                : void navigate({
+                    search: (s) => ({
+                      ...s,
+                      preset: value,
+                      month: undefined,
+                      from: undefined,
+                      to: undefined,
+                    }),
+                    resetScroll: false,
+                  })
             }
             className={`rounded-full px-3 py-1 text-sm ring-1 ring-line transition ${
-              ((search.preset ?? "ytd") === value ||
-                (value === "whole-month" && wholeMonthActive)) &&
-              !search.from
-                ? "bg-accent-soft font-medium text-accent"
-                : "bg-card text-muted"
+              value === "whole-month"
+                ? selectedWholeMonth
+                  ? "bg-accent-soft font-medium text-accent"
+                  : "bg-card text-muted"
+                : (search.preset ?? "ytd") === value && !search.from
+                  ? "bg-accent-soft font-medium text-accent"
+                  : "bg-card text-muted"
             }`}
           >
-            {label}
+            {value === "whole-month" && selectedWholeMonth
+              ? `Whole month · ${monthLabel(selectedWholeMonth)}`
+              : label}
           </button>
         ))}
-        {wholeMonthActive && (
-          <span className="ml-1 flex items-center gap-1">
-            <button
-              aria-label="Previous month"
-              title="Previous month"
-              onClick={() => selectMonth(shiftMonth(selectedMonth, -1))}
-              className="rounded-full bg-card px-2 py-1 text-sm text-muted ring-1 ring-line transition hover:text-accent"
-            >
-              ‹
-            </button>
-            <input
-              type="month"
-              aria-label="Month"
-              className="rounded-full bg-card px-3 py-1 text-sm ring-1 ring-line outline-none focus:ring-accent"
-              value={selectedMonth}
-              max={currentMonthValue()}
-              onChange={(e) => {
-                if (e.target.value) selectMonth(e.target.value);
-              }}
-            />
-            <button
-              aria-label="Next month"
-              title="Next month"
-              disabled={selectedMonth >= currentMonthValue()}
-              onClick={() => selectMonth(shiftMonth(selectedMonth, 1))}
-              className="rounded-full bg-card px-2 py-1 text-sm text-muted ring-1 ring-line transition hover:text-accent disabled:opacity-40 disabled:hover:text-muted"
-            >
-              ›
-            </button>
-          </span>
-        )}
+        <input
+          ref={monthInputRef}
+          type="month"
+          aria-label="Whole month"
+          className="sr-only"
+          value={selectedWholeMonth ?? previousMonthValue()}
+          max={currentMonthValue()}
+          onChange={(e) => {
+            if (e.target.value) applyWholeMonth(e.target.value);
+          }}
+        />
       </div>
       <ReportControls
         search={{ ...search, conversion, from: range.from, to: range.to }}
