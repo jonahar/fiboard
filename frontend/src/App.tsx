@@ -782,8 +782,8 @@ function ReportControls({
   const inputClass =
     "rounded-full bg-card px-3 py-1.5 text-sm ring-1 ring-line outline-none focus:ring-accent";
   // Time-span controls first, then the rest (conversion, currency,
-  // and any page-specific children such as the tag filter), with a
-  // wider gap between the two groups.
+  // and any page-specific children such as the tag filter) on
+  // their own line.
   return (
     <div className="mb-6 flex flex-wrap items-center gap-2">
       {dateField === "as_of" ? (
@@ -818,7 +818,8 @@ function ReportControls({
           </label>
         </>
       )}
-      <div aria-hidden="true" className="w-6" />
+      {/* Force the non-time controls onto their own line. */}
+      <div aria-hidden="true" className="basis-full" />
       {showConversion && (
         <div className="flex rounded-full bg-card p-1 ring-1 ring-line">
           {conversionModes.map((mode) => (
