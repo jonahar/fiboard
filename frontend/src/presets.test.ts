@@ -18,13 +18,6 @@ describe("presetRange", () => {
     });
   });
 
-  it("this month runs from the 1st to today", () => {
-    expect(presetRange("month", new Date(2026, 11, 26))).toEqual({
-      from: "2026-12-01",
-      to: "2026-12-26",
-    });
-  });
-
   it("whole month range covers the calendar month end to end", () => {
     expect(wholeMonthRange("2026-11")).toEqual({
       from: "2026-11-01",

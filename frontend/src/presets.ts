@@ -33,8 +33,8 @@ export function wholeMonthRange(month: string): { from: string; to: string } {
 }
 
 /** Date range for an income-statement period preset, inclusive at
- * both ends. "This month" runs from the 1st to today. Whole month
- * is not a preset: its button opens a month picker and sets the
+ * both ends. Whole month is not a preset: its button opens a
+ * month picker and sets the
  * From/To range directly. Unknown presets fall back to year to
  * date, the page default. */
 export function presetRange(
@@ -43,8 +43,6 @@ export function presetRange(
 ): { from?: string; to?: string } {
   const iso = localIsoDate;
   switch (preset) {
-    case "month":
-      return { from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: iso(now) };
     case "last-12-months": {
       const start = new Date(now);
       start.setFullYear(start.getFullYear() - 1);

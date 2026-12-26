@@ -1735,7 +1735,6 @@ function IncomeStatementPage() {
   const totals = (data?.totals ?? {}) as Record<string, string | boolean | null>;
   const presets = [
     ["ytd", "Year to date"],
-    ["month", "This month"],
     ["whole-month", "Whole month"],
     ["last-12-months", "Last 12 months"],
     ["all", "All time"],
