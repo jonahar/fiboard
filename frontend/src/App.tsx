@@ -31,7 +31,12 @@ import { priceChartSeries } from "./commodity-chart";
 import { searchAccounts } from "./account-search";
 import { filterCurrencies } from "./currency";
 import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
-import { presetRange } from "./presets";
+import {
+  currentMonthValue,
+  presetRange,
+  previousMonthValue,
+  shiftMonth,
+} from "./presets";
 import {
   defaultDirection,
   isHoldingsSortKey,
@@ -58,6 +63,8 @@ interface ReportSearch {
 }
 interface IncomeSearch extends ReportSearch {
   tag?: string;
+  /** Selected month ("YYYY-MM") for the whole-month preset. */
+  month?: string;
 }
 interface HoldingsSearch extends ReportSearch {
   sort?: string;
@@ -1708,7 +1715,7 @@ function IncomeStatementPage() {
   const range =
     search.from || search.to
       ? { from: search.from, to: search.to }
-      : presetRange(search.preset);
+      : presetRange(search.preset, new Date(), search.month);
   const query = useQuery({
     // Sort is client-side only; keep it out of the key to avoid refetching.
     queryKey: [
@@ -1727,25 +1734,47 @@ function IncomeStatementPage() {
   const presets = [
     ["ytd", "Year to date"],
     ["month", "This month"],
-    ["last-month", "Last month"],
+    ["whole-month", "Whole month"],
     ["last-12-months", "Last 12 months"],
     ["all", "All time"],
   ] as const;
+  // "last-month" is the whole-month preset's old name; old links keep
+  // working and show the picker with the previous month selected.
+  const wholeMonthActive =
+    (search.preset === "whole-month" || search.preset === "last-month") &&
+    !search.from;
+  const selectedMonth = search.month ?? previousMonthValue();
+  const selectMonth = (month: string) =>
+    void navigate({
+      search: (s) => ({ ...s, preset: "whole-month", month, from: undefined, to: undefined }),
+      resetScroll: false,
+    });
   return (
     <>
       <h1 className="mb-4 text-xl font-semibold">Income Statement</h1>
-      <div className="mb-2 flex flex-wrap gap-1">
+      <div className="mb-2 flex flex-wrap items-center gap-1">
         {presets.map(([value, label]) => (
           <button
             key={value}
             onClick={() =>
               void navigate({
-                search: (s) => ({ ...s, preset: value, from: undefined, to: undefined }),
+                search: (s) => ({
+                  ...s,
+                  preset: value,
+                  month:
+                    value === "whole-month"
+                      ? (s.month ?? previousMonthValue())
+                      : undefined,
+                  from: undefined,
+                  to: undefined,
+                }),
                 resetScroll: false,
               })
             }
             className={`rounded-full px-3 py-1 text-sm ring-1 ring-line transition ${
-              (search.preset ?? "ytd") === value && !search.from
+              ((search.preset ?? "ytd") === value ||
+                (value === "whole-month" && wholeMonthActive)) &&
+              !search.from
                 ? "bg-accent-soft font-medium text-accent"
                 : "bg-card text-muted"
             }`}
@@ -1753,6 +1782,37 @@ function IncomeStatementPage() {
             {label}
           </button>
         ))}
+        {wholeMonthActive && (
+          <span className="ml-1 flex items-center gap-1">
+            <button
+              aria-label="Previous month"
+              title="Previous month"
+              onClick={() => selectMonth(shiftMonth(selectedMonth, -1))}
+              className="rounded-full bg-card px-2 py-1 text-sm text-muted ring-1 ring-line transition hover:text-accent"
+            >
+              ‹
+            </button>
+            <input
+              type="month"
+              aria-label="Month"
+              className="rounded-full bg-card px-3 py-1 text-sm ring-1 ring-line outline-none focus:ring-accent"
+              value={selectedMonth}
+              max={currentMonthValue()}
+              onChange={(e) => {
+                if (e.target.value) selectMonth(e.target.value);
+              }}
+            />
+            <button
+              aria-label="Next month"
+              title="Next month"
+              disabled={selectedMonth >= currentMonthValue()}
+              onClick={() => selectMonth(shiftMonth(selectedMonth, 1))}
+              className="rounded-full bg-card px-2 py-1 text-sm text-muted ring-1 ring-line transition hover:text-accent disabled:opacity-40 disabled:hover:text-muted"
+            >
+              ›
+            </button>
+          </span>
+        )}
       </div>
       <ReportControls
         search={{ ...search, conversion, from: range.from, to: range.to }}

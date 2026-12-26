@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { presetRange } from "./presets";
+import {
+  currentMonthValue,
+  presetRange,
+  previousMonthValue,
+  shiftMonth,
+  wholeMonthRange,
+} from "./presets";
 
 describe("presetRange", () => {
   it("defaults to year to date", () => {
@@ -43,6 +49,46 @@ describe("presetRange", () => {
       from: "2026-02-01",
       to: "2026-02-28",
     });
+  });
+
+  it("whole month covers the selected calendar month", () => {
+    expect(presetRange("whole-month", new Date(2026, 11, 26), "2026-03")).toEqual({
+      from: "2026-03-01",
+      to: "2026-03-31",
+    });
+    expect(presetRange("whole-month", new Date(2026, 11, 26), "2024-02")).toEqual({
+      from: "2024-02-01",
+      to: "2024-02-29",
+    });
+  });
+
+  it("whole month defaults to the previous month", () => {
+    expect(presetRange("whole-month", new Date(2026, 11, 26))).toEqual({
+      from: "2026-11-01",
+      to: "2026-11-30",
+    });
+    expect(presetRange("whole-month", new Date(2027, 0, 15))).toEqual({
+      from: "2026-12-01",
+      to: "2026-12-31",
+    });
+  });
+
+  it("whole month falls back on a malformed month value", () => {
+    const now = new Date(2026, 11, 26);
+    for (const bad of ["", "2026-13", "2026-00", "Nov 2026", "2026-1"]) {
+      expect(wholeMonthRange(bad, now)).toEqual({
+        from: "2026-11-01",
+        to: "2026-11-30",
+      });
+    }
+  });
+
+  it("month values shift across year boundaries", () => {
+    expect(previousMonthValue(new Date(2027, 0, 15))).toBe("2026-12");
+    expect(currentMonthValue(new Date(2026, 11, 26))).toBe("2026-12");
+    expect(shiftMonth("2026-12", 1)).toBe("2027-01");
+    expect(shiftMonth("2027-01", -1)).toBe("2026-12");
+    expect(shiftMonth("2026-11", -12)).toBe("2025-11");
   });
 
   it("last 12 months trails to today", () => {
