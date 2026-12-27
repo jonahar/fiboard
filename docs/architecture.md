@@ -3,7 +3,7 @@
 ```
 Ledger files ──▶ Python core ──▶ versioned JSON API ──▶ React SPA
                  Beancount 3 as    snapshot ID on        URL state,
-                 a library behind  every response        preset themes
+                 a library behind  API responses         preset themes
                  an adapter
 ```
 
@@ -14,9 +14,9 @@ Ledger files ──▶ Python core ──▶ versioned JSON API ──▶ React 
 - **Frontend:** React + TypeScript + Vite, TanStack Router/Query/Virtual,
   Tailwind design tokens. The TypeScript API client types are generated
   from the backend's OpenAPI schema; a check script fails on drift.
-- **Snapshot consistency:** every API response carries the ID of the
-  ledger snapshot it was computed from, so a report and its drill-down
-  always agree.
+- **Snapshot consistency:** every successful `/api/v1/…` response
+  carries the ID of the ledger snapshot it was computed from, so a
+  report and its drill-down always agree.
 - **Conversion semantics** (cost vs. market vs. units, price lookup,
   missing-price handling, period boundaries) are specified in
   [adr/0001-conversion-semantics.md](adr/0001-conversion-semantics.md).

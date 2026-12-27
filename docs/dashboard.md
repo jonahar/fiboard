@@ -5,7 +5,8 @@ The Dashboard page has a built-in **Overview** — net worth over time
 expenses per period. Each chart has its own period (6M–All) and
 granularity (monthly/yearly) controls in its header — net worth defaults
 to 5Y monthly, income vs. expenses to 12M monthly — while currency and
-as-of date apply to the whole page.
+as-of date apply to the whole page (a widget can override the currency;
+see below).
 
 Below the Overview is a **Custom** section you declare yourself in
 `fiboard.toml` (see [configuration.md](configuration.md)). Custom widgets
@@ -41,11 +42,13 @@ filter_group = "Cash"
 `group_by` sources: `account`, `account:<n>` / `account:<n>-<m>`
 (components), `commodity`, `tag`, `account-metadata:<key>`,
 `commodity-metadata:<key>` — a list is a fallback chain, first non-empty
-wins. Widgets also accept explicit `groups` (`[{label, accounts}]`,
-unmatched → "Other"), `labels` (rename raw values), `value = "absolute"`,
+wins. Widgets also accept explicit `groups` (`[{label, accounts}]`;
+unmatched postings go to `default_label`, which defaults to `"Other"`),
+`labels` (rename raw values), `value = "absolute"`,
 `conversion = "cost"`, a `currency` override, `limit` (for `top`),
-`tags`/`commodities` filters, and `range`/`granularity`/`measure` (for
-`series`/`bars`). A widget with invalid config renders as an error card
+`tags`/`commodities` filters, and `range`/`granularity`/`measure`.
+The last three only affect `series`/`bars` (`measure` only `series`;
+`bars` always shows flow) and are ignored on other widget types. A widget with invalid config renders as an error card
 and a diagnostic; it never breaks the rest of the page.
 
 See [extensions.md](extensions.md) for the full widget vocabulary, its

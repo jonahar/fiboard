@@ -8,10 +8,12 @@ the current code deliberately keeps open so later tiers need no rewrite.
 
 - **Versioned JSON API** (`/api/v1/…`) with an OpenAPI contract. The
   built-in UI consumes the same API future extensions will.
-- **Snapshot IDs** on every response: an extension panel and the report
-  next to it always describe the same ledger snapshot.
+- **Snapshot IDs** on every successful `/api/v1/…` response: an
+  extension panel and the report next to it always describe the same
+  ledger snapshot.
 - **Design tokens** (CSS variables in `frontend/src/index.css`): extension
-  UI inherits the Calm theme instead of hard-coding colors.
+  UI inherits the active preset theme (`calm`, `terminal`, or
+  `editorial`) instead of hard-coding colors.
 - **Settings schema**: `fiboard.toml` validation is centralized in
   `fiboard.config`; extension settings will live under
   `[extensions.<name>]` tables validated the same way.
@@ -42,9 +44,11 @@ excluded and flagged incomplete, never silently zeroed).
 - `type`, `title` — required in spirit; a missing title gets a
   generated one, an unknown type is an error card + diagnostic.
 - `accounts` — list of account patterns (default `["Assets"]`):
-  exact (`Assets:Bank:Checking`), subtree (`Assets:Bank` or
-  `Assets:Bank:*`), or glob with `*` per component
-  (`Assets:*:Checking`; a trailing `*` matches the rest of the subtree).
+  exact (`Assets:Bank:Checking`), subtree (`Assets:Bank`, which includes
+  postings directly on `Assets:Bank`), or glob with `*` per component
+  (`Assets:*:Checking`; a trailing `*` matches the rest of the subtree,
+  so `Assets:Bank:*` covers sub-accounts but not postings directly on
+  `Assets:Bank`).
 - `group_by` — a source, or a list of sources forming a **fallback
   chain**: the first source yielding a non-empty label wins, then
   `default_label` (default `"Other"`). Sources:
@@ -75,8 +79,10 @@ excluded and flagged incomplete, never silently zeroed).
   the page currency for this widget.
 - `tags`, `commodities` — optional selection filters.
 - `range` (`6m|12m|2y|5y|all`), `granularity`
-  (`monthly|yearly`), `measure` (`balance|flow`) — for
-  `series`/`bars`; range defaults to `12m`, granularity to `monthly`.
+  (`monthly|yearly`), `measure` (`balance|flow`) — used by
+  `series`/`bars` (`measure` only by `series`; `bars` always shows
+  flow) and accepted but ignored on other types; range defaults to
+  `12m`, granularity to `monthly`.
 
 Invalid widget config (unknown field/type/source, wrong types) is a
 config diagnostic on the Diagnostics page, and that widget renders as
@@ -86,8 +92,8 @@ an error card; other widgets are unaffected.
 
 Declarative widgets express selections and groupings, not computation:
 no arbitrary formulas or ratios of series, no tax/lot logic, no joins,
-no hierarchical (sunburst) grouping yet, no custom chart types or
-interactivity beyond tooltips. Those needs are what Tier 2 is for; the
+no hierarchical (sunburst) grouping yet, no custom chart types, and no
+interactivity beyond tooltips and the series legend toggles. Those needs are what Tier 2 is for; the
 vocabulary grows only when a real use case demands it.
 
 ## Planned tiers

@@ -64,7 +64,8 @@ uvx fiboard --prefix /fiboard path/to/your-ledger.beancount
 ```
 
 The whole app — pages, assets, API, redirects — then lives under
-`/fiboard/*`, and nothing is served outside the prefix. The proxy must
+`/fiboard/*`. The only route outside the prefix is `GET /`, which
+redirects (307) to `/fiboard/<default_page>`. The proxy must
 forward the path **unchanged** (no stripping): FiBoard expects to see
 the full prefixed path, the same contract as Fava's `--prefix`. With
 nginx, for example:

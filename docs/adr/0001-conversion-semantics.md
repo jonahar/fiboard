@@ -35,7 +35,10 @@ apart. If a case is not covered here, FiBoard must fail loudly
 ## Conversion modes
 
 Every report request names a mode and (except for units) a target
-currency. The mode is always visible in the UI and present in the URL.
+currency. The mode is always visible in the UI; in the URL it appears
+once changed from the default (`market` is omitted until then). The
+income statement UI offers market and units only; the API also accepts
+cost.
 
 - **units** — no conversion. Each account node lists raw positions per
   commodity. There is no single total; totals are per-commodity.
@@ -71,7 +74,10 @@ The API still honors an explicit non-operating target in a URL.
   price is preferred over the inverse for the same leg. The path used
   is reported as information (not a warning) on the diagnostics page
   when it is not direct — inverse conversions included: cross-rates
-  are normal, intended conversion.
+  are normal, intended conversion. The diagnostics page evaluates only
+  the default view (balance sheet, today, market, default currency),
+  so paths used by other reports, dates, or currencies are not listed
+  there.
 - **Missing price:** the position cannot be valued. It is excluded from
   the numeric total, the total is flagged `incomplete: true`, and a
   warning names the commodity, account, and valuation date. The
@@ -105,10 +111,13 @@ The API still honors an explicit non-operating target in a URL.
 
 - A snapshot is one load of the ledger: entries, errors, options, and the
   set of files read (main file + includes discovered from entry/error
-  origins + `fiboard.toml`). Its ID is a hash of those files' contents
-  plus the effective config.
-- Every API response carries `snapshot_id`. A report and its journal
-  drill-down computed from the same snapshot always agree.
+  origins, plus `fiboard.toml` if it exists at load time). Its ID is a
+  hash of those files' paths and contents; config defaults and CLI
+  choices are not hashed, and a `fiboard.toml` created after startup is
+  not in the watched set, so it does not mark the snapshot stale.
+- Every successful `/api/v1/…` response carries `snapshot_id` (error
+  and static responses do not). A report and its journal drill-down
+  computed from the same snapshot always agree.
 - File watching is stat-based polling of the snapshot's file set. When
   any file's mtime/size changes, status reports `stale: true` and the UI
   shows a Refresh button. Reload happens only on explicit user action
@@ -122,5 +131,6 @@ The API still honors an explicit non-operating target in a URL.
   assertion failures, invalid directives) are diagnostics with severity,
   message, and source file/line where available. The app still serves
   reports from whatever entries loaded, with the diagnostics visible.
-- Invalid `fiboard.toml` is a diagnostic; defaults apply, but the
-  diagnostic says so explicitly.
+- Invalid `fiboard.toml` entries are diagnostics; only the invalid
+  entries fall back to defaults — valid settings and widgets still
+  apply — and the diagnostic says so explicitly.

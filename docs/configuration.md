@@ -32,7 +32,7 @@ go in this file.
 ```
 fiboard [--host HOST] [--port PORT] [--config PATH]
          [--prefix /fiboard] [--python-path DIR]
-         [--allow-insecure-remote] LEDGER
+         [--allow-insecure-remote] [--version] LEDGER
 ```
 
 - `--host` / `--port` — bind address (default `127.0.0.1:8765`).
