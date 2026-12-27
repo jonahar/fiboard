@@ -39,12 +39,13 @@ never modifies it.
   widgets you declare in TOML: allocations, tables, top-N, series, and
   bars grouped by account structure or ledger metadata. No code.
 - **Balance sheet & income statement** — sortable by amount at every
-  account level; the income statement also filters by tag, so you can see
-  just one project or trip, and shows income and expenses broken down by
-  category as two-layer donuts for the selected period — categories in
-  the inner ring, their sub-accounts in the outer ring, with hover
-  tooltips naming every slice. Every total drills down
-  into the journal.
+  account level. The income statement covers any period — year to date,
+  a whole month picked from a calendar, the last 12 months, all time, or
+  a custom range — and filters by tag, so you can see just one project
+  or trip. It also shows income and expenses broken down by category as
+  two-layer donuts for the selected period: categories in the inner
+  ring, their sub-accounts in the outer ring, with hover tooltips naming
+  every slice. Every total drills down into the journal.
 - **Holdings** — cost basis, market value, and unrealized gain per
   position, sortable by any column.
 - **Commodities** — metadata, held units, latest prices, and a
