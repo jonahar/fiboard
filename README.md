@@ -25,8 +25,6 @@ modifies it.
 
 ![FiBoard balance sheet](https://raw.githubusercontent.com/jonahar/fiboard/main/docs/assets/screenshot.png)
 
-> There is no password login yet — FiBoard binds localhost by default and
-> expects an authenticating reverse proxy for anything beyond that.
 
 ## Features
 
