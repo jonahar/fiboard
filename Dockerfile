@@ -9,7 +9,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # --- Stage 2: build the Python wheel (with the frontend bundled) -----------
-FROM python:3.12-slim AS wheel
+FROM python:3.15-slim AS wheel
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 WORKDIR /build
 COPY pyproject.toml uv.lock README.md LICENSE ./
@@ -18,7 +18,7 @@ COPY --from=frontend /build/frontend/dist/ ./src/fiboard/static/
 RUN uv build --wheel --out-dir /dist
 
 # --- Stage 3: runtime -------------------------------------------------------
-FROM python:3.12-slim
+FROM python:3.15-slim
 LABEL org.opencontainers.image.title="FiBoard" \
       org.opencontainers.image.description="A modern, local-first web UI for Beancount ledgers" \
       org.opencontainers.image.source="https://github.com/jonahar/fiboard" \
