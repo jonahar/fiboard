@@ -17,26 +17,23 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT license" /></a>
 </p>
 
-FiBoard runs against a ledger file on your own machine — no accounts, no
-cloud, no telemetry — and does a few reports well: a dashboard, balance
-sheet, income statement, holdings, commodities, and a journal explorer.
-It is read-only: your ledger file stays the source of truth, and FiBoard
-never modifies it.
+FiBoard runs against a ledger file on your own machine. It has no
+accounts and sends no telemetry. It provides a dashboard, balance sheet,
+income statement, holdings, commodities, and a journal explorer. It is
+read-only: your ledger file stays the source of truth, and FiBoard never
+modifies it.
 
 ![FiBoard balance sheet](https://raw.githubusercontent.com/jonahar/fiboard/main/docs/assets/screenshot.png)
 
-> **Status: early development (alpha).** The read-only core works against
-> fixture and real ledgers, including ledgers that use Beancount plugins.
 > There is no password login yet — FiBoard binds localhost by default and
-> expects an authenticating reverse proxy for anything beyond that. It is
-> not an editor and not a Fava clone; feature parity is not the goal.
+> expects an authenticating reverse proxy for anything beyond that.
 
 ## Features
 
 - **Dashboard** — net worth (market vs. book) and income vs. expenses
   charts, each with its own period and granularity controls, plus custom
   widgets you declare in TOML: allocations, tables, top-N, series, and
-  bars grouped by account structure or ledger metadata. No code.
+  bars grouped by account structure or ledger metadata.
 - **Balance sheet & income statement** — sortable by amount at every
   account level. The income statement covers any period — year to date,
   a whole month picked from a calendar, the last 12 months, all time, or
@@ -49,15 +46,14 @@ never modifies it.
   position, sortable by any column.
 - **Commodities** — metadata, held units, latest prices, and a
   price-history chart per commodity.
-- **Journal explorer** — fast filtering by account and tag, with the
-  filters living in the URL so every view is linkable.
-- **Explicit about money** — conversion mode (market / cost / units) and
-  target currency are always visible, amounts are decimal-exact end to
-  end, and conversion resolves inverse and cross-rates when no direct
-  price exists. Missing prices are warnings on a dedicated diagnostics
-  page, never silently absorbed into a total.
-- **File-watch refresh** — FiBoard notices ledger changes and offers a
-  refresh; it never reloads under you.
+- **Journal explorer** — filtering by account and tag, with the filters
+  in the URL so views are linkable.
+- **Conversion you can see** — market / cost / units mode and target
+  currency are always on screen, amounts are decimal-exact, inverse and
+  cross-rates resolve automatically, and missing prices show up as
+  warnings on a diagnostics page instead of quietly skewing a total.
+- **File-watch refresh** — FiBoard notices when the ledger file changes
+  and offers a refresh.
 - **Three preset themes** — `calm` (light), `terminal` (dark), and
   `editorial` (print) — picked from the sidebar or set as the default in
   config.
@@ -101,8 +97,7 @@ uv run fiboard fixtures/multi.beancount   # bundled example ledger
 ## Configuration
 
 An optional `fiboard.toml` next to your ledger sets the defaults —
-everything is optional, and invalid values surface as diagnostics rather
-than being silently ignored:
+everything is optional, and invalid values are reported as diagnostics:
 
 ```toml
 default_page = "dashboard"   # dashboard | balance-sheet | income-statement | holdings | journal
@@ -128,22 +123,11 @@ for the full widget vocabulary.
 - [Dashboard](docs/dashboard.md) — overview charts and custom widgets
 - [Deployment](docs/deployment.md) — Docker, security, reverse proxies
   (`--prefix`)
-- [Architecture](docs/architecture.md) — how the pieces fit together
+- [Architecture](docs/architecture.md) — how the parts fit together
 - [Extensions](docs/extensions.md) — declarative dashboards today,
   planned tiers
 - [Conversion semantics](docs/adr/0001-conversion-semantics.md) — the
-  money-math contract
-
-## Roadmap
-
-- **Now:** read-only core — dashboard with declarative widgets, balance
-  sheet, income statement, holdings, commodities/prices, journal,
-  diagnostics, file-watch refresh, Docker image, PyPI releases.
-- **Next:** documents, error workflows, optional single-password login.
-- **Later:** saved views, a BQL query console, Python and
-  custom-frontend extensions with a versioned SDK
-  ([docs/extensions.md](docs/extensions.md)), and — as its own design
-  project — editing/import.
+  conversion rules
 
 ## Development
 
@@ -161,7 +145,7 @@ in git), so after pulling frontend changes re-run
 
 ## Contributing
 
-Issues and pull requests are welcome. Please keep changes slice-sized,
+Issues and pull requests are welcome. Please keep changes small and focused,
 include tests, and make `./scripts/check.sh` pass. For anything touching
 report math, add a fixture ledger case and state the expected numbers.
 
