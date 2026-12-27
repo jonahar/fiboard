@@ -67,6 +67,10 @@ pipx install fiboard
 fiboard path/to/your-ledger.beancount
 ```
 
+No ledger handy? `uvx fiboard --demo` serves a generated sample ledger
+(three years of fictional finances in USD, EUR and ILS) so you can look
+around first.
+
 With Docker (image: `ghcr.io/jonahar/fiboard`, `latest` for releases,
 `edge` for `main`):
 

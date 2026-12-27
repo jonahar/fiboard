@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import __version__
 from .app import create_app, is_localhost, normalize_prefix
+from .demo import demo_directory, write_demo_files
 from .service import LedgerService
 
 
@@ -16,7 +17,15 @@ def main(argv: list[str] | None = None) -> int:
         prog="fiboard",
         description="A modern, local-first web UI for Beancount ledgers (read-only).",
     )
-    parser.add_argument("ledger", type=Path, help="Path to the main Beancount ledger file")
+    parser.add_argument(
+        "ledger", type=Path, nargs="?", help="Path to the main Beancount ledger file"
+    )
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Serve a generated sample ledger instead of your own, "
+        "to see what FiBoard looks like (no ledger argument needed)",
+    )
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8765, help="Bind port (default 8765)")
     parser.add_argument("--config", type=Path, default=None, help="Path to fiboard.toml")
@@ -53,6 +62,17 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as error:
         parser.error(str(error))
 
+    demo_dir = None
+    if args.demo:
+        if args.ledger is not None:
+            parser.error("--demo serves a sample ledger; do not also pass a ledger file")
+        if args.config is not None:
+            parser.error("--demo includes its own config; do not also pass --config")
+        demo_dir = demo_directory()
+        args.ledger = write_demo_files(Path(demo_dir.name))
+    elif args.ledger is None:
+        parser.error("a ledger file is required (or pass --demo for a sample ledger)")
+
     if not args.ledger.exists():
         print(f"fiboard: ledger file not found: {args.ledger}", file=sys.stderr)
         return 2
@@ -69,6 +89,8 @@ def main(argv: list[str] | None = None) -> int:
     service = LedgerService(args.ledger, config_override=args.config, python_paths=args.python_path)
     status = service.status()
     print(f"FiBoard serving {status['title']} ({status['transaction_count']} transactions)")
+    if demo_dir is not None:
+        print("  Demo mode: generated sample data, not a real ledger")
     if status["diagnostics_count"]:
         print(f"  {status['diagnostics_count']} diagnostic(s) — see the Diagnostics page in the UI")
     print(f"  http://{args.host}:{args.port}{prefix}/")

@@ -33,6 +33,7 @@ go in this file.
 fiboard [--host HOST] [--port PORT] [--config PATH]
          [--prefix /fiboard] [--python-path DIR]
          [--allow-insecure-remote] [--version] LEDGER
+fiboard --demo
 ```
 
 - `--host` / `--port` — bind address (default `127.0.0.1:8765`).
@@ -43,6 +44,9 @@ fiboard [--host HOST] [--port PORT] [--config PATH]
 - `--config` — path to `fiboard.toml` (default: next to the ledger).
 - `--prefix` — serve under a URL sub-path behind a reverse proxy.
 - `--python-path` — extra directory for plugin imports (repeatable).
+- `--demo` — serve a generated sample ledger (three years of fictional
+  finances, dates relative to today) instead of your own; takes no
+  ledger argument and includes its own dashboard config.
 - `--version` — print the version and exit.
 
 ## Ledgers with Python plugins
