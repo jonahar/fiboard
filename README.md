@@ -56,8 +56,6 @@ never modifies it.
   end, and conversion resolves inverse and cross-rates when no direct
   price exists. Missing prices are warnings on a dedicated diagnostics
   page, never silently absorbed into a total.
-- **Honest about degraded loads** — a plugin that can't be imported is
-  skipped with a banner on every page, not hidden behind a count.
 - **File-watch refresh** — FiBoard notices ledger changes and offers a
   refresh; it never reloads under you.
 - **Three preset themes** — `calm` (light), `terminal` (dark), and
