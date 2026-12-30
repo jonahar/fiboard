@@ -91,3 +91,18 @@ TLS-terminating proxy; sending `X-Forwarded-Proto`/`Host` as above is
 still good practice for logs and future absolute URLs. Without
 `--prefix`, FiBoard serves at the origin root, which also works behind a
 proxy on its own subdomain.
+
+## Install as an app
+
+FiBoard ships a web app manifest, so when it is served over HTTPS (for
+example behind the proxy above) a browser can install it as a standalone
+app — on Android, Chrome's **Install** option; elsewhere, the browser's
+add-to-home-screen / install equivalent. The manifest's URLs are
+relative, so the installed app is scoped to wherever FiBoard is mounted
+(the origin root, or the `--prefix` sub-path) and opens on the default
+page. There is deliberately no service worker: nothing is cached for
+offline use, and every launch talks to the server as usual.
+
+One proxy caveat: browsers fetch the manifest without cookies by
+default, so FiBoard links it with `crossorigin="use-credentials"` to
+keep installation working behind an authenticating proxy.

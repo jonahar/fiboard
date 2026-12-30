@@ -287,7 +287,12 @@ def create_app(service: LedgerService, prefix: str = "") -> FastAPI:
                 # Tell the SPA its base path and point built asset URLs
                 # under the prefix; the bundle itself is prefix-agnostic.
                 html = html.replace('="/assets/', f'="{prefix}/assets/')
-                html = html.replace('="/favicon.svg"', f'="{prefix}/favicon.svg"')
+                # Root-level static files referenced from index.html
+                # (favicon, touch icon, web app manifest). The manifest's
+                # own URLs are relative, so its start_url/scope/icons
+                # resolve under the prefix once it is served from there.
+                for name in ("favicon.svg", "icon-192.png", "manifest.webmanifest"):
+                    html = html.replace(f'="/{name}"', f'="{prefix}/{name}"')
                 injection = (
                     f"<script>window.__FIBOARD_BASE__={json.dumps(prefix)};</script>"
                 )

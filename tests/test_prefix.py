@@ -16,6 +16,8 @@ INDEX_HTML = """<!doctype html>
     <meta charset="UTF-8" />
     <title>FiBoard</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
     <script type="module" crossorigin src="/assets/index-test.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-test.css">
   </head>
@@ -31,6 +33,11 @@ def static_dir(tmp_path, monkeypatch):
     (tmp_path / "assets" / "index-test.js").write_text("// bundle")
     (tmp_path / "assets" / "index-test.css").write_text("/* styles */")
     (tmp_path / "favicon.svg").write_text("<svg/>")
+    (tmp_path / "icon-192.png").write_bytes(b"\x89PNG")
+    (tmp_path / "manifest.webmanifest").write_text(
+        '{"name": "FiBoard", "start_url": ".", "scope": ".",'
+        ' "display": "standalone", "icons": []}'
+    )
     monkeypatch.setattr(app_module, "STATIC_DIR", tmp_path)
     return tmp_path
 
@@ -104,6 +111,8 @@ def test_index_injects_base_and_rewrites_assets(prefixed_client):
     assert 'src="/fiboard/assets/index-test.js"' in response.text
     assert 'href="/fiboard/assets/index-test.css"' in response.text
     assert 'href="/fiboard/favicon.svg"' in response.text
+    assert 'href="/fiboard/icon-192.png"' in response.text
+    assert 'href="/fiboard/manifest.webmanifest"' in response.text
     assert '"/assets/' not in response.text
 
 
@@ -112,6 +121,14 @@ def test_assets_served_under_prefix(prefixed_client):
     assert response.status_code == 200
     assert response.text == "// bundle"
     assert prefixed_client.get("/fiboard/favicon.svg").status_code == 200
+    assert prefixed_client.get("/fiboard/icon-192.png").status_code == 200
+    manifest = prefixed_client.get("/fiboard/manifest.webmanifest")
+    assert manifest.status_code == 200
+    assert manifest.headers["content-type"].startswith("application/manifest+json")
+    # Relative start_url/scope resolve under the prefix, so the
+    # installed app is scoped to this deployment wherever it is mounted.
+    assert manifest.json()["start_url"] == "."
+    assert manifest.json()["scope"] == "."
 
 
 def test_no_prefix_behavior_unchanged(static_dir):
