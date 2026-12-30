@@ -1323,7 +1323,9 @@ def journal(
     limit: int = 100,
     offset: int = 0,
 ) -> dict[str, Any]:
-    needle = query.lower() if query else None
+    # Whitespace-separated terms, all of which must match (in any order,
+    # possibly in different fields) as case-insensitive substrings.
+    terms = query.lower().split() if query else []
     matched: list[Any] = []
     for txn in reversed(snapshot.transactions):
         if date_from is not None and txn.date < date_from:
@@ -1336,7 +1338,7 @@ def journal(
             p.account == account or p.account.startswith(account + ":") for p in txn.postings
         ):
             continue
-        if needle:
+        if terms:
             haystack = " ".join(
                 filter(
                     None,
@@ -1345,7 +1347,7 @@ def journal(
                     + sorted(txn.tags or []),
                 )
             ).lower()
-            if needle not in haystack:
+            if not all(term in haystack for term in terms):
                 continue
         matched.append(txn)
     page = matched[offset : offset + limit]

@@ -201,6 +201,13 @@ def test_journal_filters(multi):
     by_text = journal(multi, query="lisbon")
     assert by_text["total"] == 1
 
+    # Multiple terms must all match, in any order and across fields
+    # (payee, narration, posting accounts), case-insensitively.
+    assert journal(multi, query="LISBON hotel")["total"] == 1
+    assert journal(multi, query="lisbon expenses:travel")["total"] == 1
+    assert journal(multi, query="hotel groceries")["total"] == 0
+    assert journal(multi, query="   ")["total"] == journal(multi)["total"]
+
     by_date = journal(multi, date_from=date(2024, 4, 1), date_to=date(2024, 4, 30))
     assert by_date["total"] == 3
 

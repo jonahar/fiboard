@@ -2503,20 +2503,20 @@ function JournalPage() {
 
   const inputClass =
     "rounded-full bg-card px-3 py-1.5 text-sm ring-1 ring-line outline-none focus:ring-accent";
-  const patch = (p: JournalSearch) =>
-    void navigate({ search: (s) => ({ ...s, ...p }), resetScroll: false });
+  const patch = (p: JournalSearch, replace = false) =>
+    void navigate({ search: (s) => ({ ...s, ...p }), replace, resetScroll: false });
 
   return (
     <>
       <h1 className="mb-4 text-xl font-semibold">Journal</h1>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <input
+          type="search"
           className={inputClass}
           placeholder="Search payee, narration, account…"
-          defaultValue={search.q ?? ""}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") patch({ q: (e.target as HTMLInputElement).value || undefined });
-          }}
+          aria-label="Search transactions"
+          value={search.q ?? ""}
+          onChange={(e) => patch({ q: e.target.value || undefined }, true)}
         />
         <FuzzyAutocomplete
           value={search.account ?? ""}
