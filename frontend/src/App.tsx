@@ -38,8 +38,10 @@ import {
 import { filterCurrencies } from "./currency";
 import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
 import {
+  activePreset,
   monthLabel,
   presetRange,
+  rangeEditPatch,
   wholeMonthRange,
   wholeMonthValue,
 } from "./presets";
@@ -839,7 +841,7 @@ function ReportControls({
               type="date"
               className={inputClass}
               value={search.from ?? ""}
-              onChange={(e) => onChange({ from: e.target.value, preset: undefined })}
+              onChange={(e) => onChange(rangeEditPatch(search, "from", e.target.value))}
             />
           </label>
           <label className="flex items-center gap-2 text-sm text-muted">
@@ -848,7 +850,7 @@ function ReportControls({
               type="date"
               className={inputClass}
               value={search.to ?? todayIso()}
-              onChange={(e) => onChange({ to: e.target.value, preset: undefined })}
+              onChange={(e) => onChange(rangeEditPatch(search, "to", e.target.value))}
             />
           </label>
         </>
@@ -1854,7 +1856,7 @@ function IncomeStatementPage() {
                   ? selectedWholeMonth
                     ? "bg-accent-soft font-medium text-accent"
                     : "bg-card text-muted"
-                  : (search.preset ?? "ytd") === value && !search.from
+                  : activePreset(search) === value
                     ? "bg-accent-soft font-medium text-accent"
                     : "bg-card text-muted"
               }`}

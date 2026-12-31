@@ -37,6 +37,34 @@ export function wholeMonthRange(month: string): { from: string; to: string } {
  * month picker and sets the
  * From/To range directly. Unknown presets fall back to year to
  * date, the page default. */
+/** Patch for editing one bound of the displayed range. Both bounds
+ * are written, so leaving a preset by editing one date keeps the
+ * other bound exactly as displayed instead of silently dropping it
+ * (the preset range lives only in the display, not the URL). An
+ * emptied bound becomes unbounded. */
+export function rangeEditPatch(
+  range: { from?: string; to?: string },
+  bound: "from" | "to",
+  value: string,
+): { from?: string; to?: string; preset: undefined } {
+  return {
+    from: bound === "from" ? value || undefined : range.from,
+    to: bound === "to" ? value || undefined : range.to,
+    preset: undefined,
+  };
+}
+
+/** The preset to highlight, or undefined when explicit bounds are
+ * set (a preset is only active while neither bound is in the URL). */
+export function activePreset(search: {
+  preset?: string;
+  from?: string;
+  to?: string;
+}): string | undefined {
+  if (search.from || search.to) return undefined;
+  return search.preset ?? "ytd";
+}
+
 export function presetRange(
   preset: string | undefined,
   now: Date = new Date(),
