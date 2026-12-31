@@ -180,6 +180,48 @@ def test_missing_price_is_incomplete_not_silent(multi):
         assert {"commodity": "ACME", "amount": "10"} in node["residuals"]
 
 
+def test_cost_mode_residual_is_cost_amount_not_units(tmp_path):
+    # 10 ACME bought at 5 XYZ; ACME is priced in USD but XYZ is not.
+    # Market mode values the shares; cost mode cannot convert the
+    # 50 XYZ cost basis, and the residual must say so — not "10 ACME".
+    ledger = tmp_path / "cost-residual.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Brokerage\n"
+        "2024-01-01 open Equity:Opening-Balances\n"
+        '2024-01-02 * "Buy"\n'
+        "  Assets:Brokerage  10 ACME {5 XYZ}\n"
+        "  Equity:Opening-Balances\n"
+        "2024-01-03 price ACME 15 USD\n"
+    )
+    snap = load_snapshot(ledger)
+
+    def brokerage(report):
+        assets = next(s for s in report["sections"] if s["account"] == "Assets")
+        return assets["children"][0]
+
+    market = balance_sheet(
+        snap, as_of=date(2024, 12, 31), mode="market", currency="USD",
+        show_zero=False, show_closed=False,
+    )
+    assert Decimal(market["totals"]["assets"]) == Decimal("150")
+    assert brokerage(market)["incomplete"] is False
+    assert brokerage(market)["residuals"] == []
+
+    cost = balance_sheet(
+        snap, as_of=date(2024, 12, 31), mode="cost", currency="USD",
+        show_zero=False, show_closed=False,
+    )
+    assert cost["totals"]["incomplete"] is True
+    assets = next(s for s in cost["sections"] if s["account"] == "Assets")
+    assert assets["residuals"] == [{"commodity": "XYZ", "amount": "50"}]
+    assert brokerage(cost)["residuals"] == [{"commodity": "XYZ", "amount": "50"}]
+    assert any(
+        w["kind"] == "missing-price" and w["commodity"] == "XYZ"
+        for w in cost["warnings"]
+    )
+
+
 def test_old_price_is_used_without_warning(multi):
     # Years-old prices are normal (month-end pricing, residual balances);
     # only a missing price warns.

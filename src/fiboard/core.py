@@ -249,19 +249,28 @@ class Converter:
             )
         return amount * rate
 
+    def base_amount(self, position: Position) -> tuple[Decimal, str]:
+        """The (amount, currency) this mode tries to convert: cost basis
+        in cost mode when the position has one, else the units
+        themselves. When conversion fails, this is exactly the
+        unconvertible residual — in cost mode that is the cost amount
+        in the cost currency, not the commodity units."""
+        if self.mode == "cost" and position.cost_number is not None:
+            return (
+                position.units * position.cost_number,
+                position.cost_currency or self.target,
+            )
+        # market mode, or cost mode without cost basis: face/market value
+        return position.units, position.commodity
+
     def value(
         self, position: Position, account: str | None = None
     ) -> Decimal | None:
         """Converted value, or None if unvaluable / units mode."""
         if self.mode == "units":
             return None
-        if self.mode == "cost" and position.cost_number is not None:
-            base = position.units * position.cost_number
-            return self._convert_amount(
-                base, position.cost_currency or self.target, account
-            )
-        # market mode, or cost mode without cost basis: face/market value
-        return self._convert_amount(position.units, position.commodity, account)
+        amount, currency = self.base_amount(position)
+        return self._convert_amount(amount, currency, account)
 
 
 @dataclass
@@ -716,7 +725,8 @@ def build_tree(
             if converter.mode != "units":
                 if value is None:
                     incomplete = True
-                    residuals[position.commodity] += position.units
+                    amount, currency = converter.base_amount(position)
+                    residuals[currency] += amount
                 else:
                     total += value
         for child in node.children.values():
