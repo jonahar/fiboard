@@ -6,7 +6,10 @@ expenses per period. Each chart has its own period (6M–All) and
 granularity (monthly/yearly) controls in its header — net worth defaults
 to 5Y monthly, income vs. expenses to 12M monthly — while currency and
 as-of date apply to the whole page (a widget can override the currency;
-see below).
+see below). A trailing period (6M/12M/2Y/5Y) starts the day after the
+same date that many months before the as-of date, and the first bucket
+is clipped to that start — so mid-month, monthly flow has a partial
+first month and its total matches the yearly view of the same period.
 
 Below the Overview is a **Custom** section you declare yourself in
 `fiboard.toml` (see [configuration.md](configuration.md)). Custom widgets

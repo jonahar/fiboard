@@ -64,17 +64,21 @@ def make_buckets(
 ) -> list[Bucket]:
     """Calendar-aligned buckets ending at as_of (last bucket is partial).
 
-    The first bucket's start is clipped to the period start, so flow
-    data never includes time before the selected period: yearly
-    buckets for a 12m period would otherwise span ~17 months. Monthly
-    buckets already start inside the period, so they are unchanged.
-    Bucket ends (net-worth points) are unaffected."""
+    A trailing period starts the day after the same date N months
+    earlier (12m as of 2026-06-15 starts 2025-06-16). The first bucket
+    is the calendar bucket containing that start, clipped to it, so
+    flow totals cover exactly the trailing period at either
+    granularity: monthly 12m has 13 buckets mid-month (a partial first
+    month, 11 whole months, a partial last month), and its total
+    matches yearly. Bucket ends (net-worth points) are calendar
+    bucket ends, so the extra first bucket only adds an earlier
+    balance point."""
     if period == "all":
         anchor = first_date or as_of
         period_start = None
     else:
-        anchor = _add_months(as_of, -(_PERIOD_MONTHS[period] - 1))
         period_start = _add_months(as_of, -_PERIOD_MONTHS[period]) + timedelta(days=1)
+        anchor = period_start
     step = _BUCKET_MONTHS[granularity]
     buckets: list[Bucket] = []
     start = _bucket_start(anchor, granularity)

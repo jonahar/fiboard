@@ -102,6 +102,11 @@ The API still honors an explicit non-operating target in a URL.
   (Income converted at period-end rates is a deliberate, documented
   simplification; per-transaction-date conversion may be added as an
   explicit mode later, never as a silent change.)
+- Dashboard trailing periods (6m/12m/2y/5y) start the day after the
+  same date that many months before `as_of`, inclusive. Buckets are
+  calendar-aligned and the first bucket is clipped to the period
+  start, so flow totals are identical at monthly and yearly
+  granularity (monthly shows a partial first month mid-period).
 - The balance sheet includes a net-income line (income minus expenses,
   all entries ≤ `as_of`) so that
   `assets = liabilities + equity + net income` holds even when the

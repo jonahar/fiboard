@@ -209,10 +209,14 @@ def test_account_patterns():
 
 def test_buckets_period_and_granularity():
     buckets = make_buckets("12m", "monthly", date(2026, 12, 21), None)
-    assert len(buckets) == 12
+    # Partial first month (from 2025-12-22) + 11 whole + partial last.
+    assert len(buckets) == 13
+    assert buckets[0].start == date(2025, 12, 22)
     assert buckets[-1].end == date(2026, 12, 21)
     yearly = make_buckets("5y", "yearly", date(2026, 12, 21), None)
-    assert len(yearly) == 5
+    # Partial first year (from 2021-12-22) + 4 whole + partial last.
+    assert len(yearly) == 6
+    assert yearly[0].start == date(2021, 12, 22)
     assert yearly[-1].label == "2026"
 
 
@@ -479,10 +483,23 @@ def test_buckets_clip_first_bucket_to_period_start():
         (date(2025, 6, 16), date(2025, 12, 31), "2025"),
         (date(2026, 1, 1), date(2026, 6, 15), "2026"),
     ]
-    # Monthly buckets already start inside the period: unchanged.
+    # Monthly gets the same clipped partial first month, so its flow
+    # total covers the same population as yearly.
     monthly = make_buckets("12m", "monthly", date(2026, 6, 15), None)
-    assert len(monthly) == 12
-    assert monthly[0].start == date(2025, 7, 1)
+    assert len(monthly) == 13
+    assert (monthly[0].start, monthly[0].end, monthly[0].label) == (
+        date(2025, 6, 16), date(2025, 6, 30), "Jun 2025",
+    )
+    assert monthly[-1].end == date(2026, 6, 15)
+    # Month-end as_of: exactly 12 whole months, no partial head.
+    month_end = make_buckets("12m", "monthly", date(2026, 6, 30), None)
+    assert len(month_end) == 12
+    assert month_end[0].start == date(2025, 7, 1)
+    # Leap February: 12m back from 2024-02-29 starts 2023-03-01.
+    leap = make_buckets("12m", "monthly", date(2024, 2, 29), None)
+    assert len(leap) == 12
+    assert leap[0].start == date(2023, 3, 1)
+    assert leap[-1].end == date(2024, 2, 29)
     # "all" is never clipped.
     all_buckets = make_buckets("all", "yearly", date(2026, 6, 15), date(2024, 3, 1))
     assert all_buckets[0].start == date(2024, 1, 1)
@@ -573,3 +590,59 @@ def test_custom_account_roots_dashboard(tmp_path):
         "Cash": Decimal("1300"),
         "Broker": Decimal("150"),
     }
+
+
+def test_monthly_flow_total_matches_yearly(tmp_path):
+    # The head of the trailing period (2025-06-16..30) must count at
+    # monthly granularity too; before the fix monthly summed 222+333
+    # while yearly summed 111+222+333.
+    ledger = tmp_path / "flow.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2025-01-01 open Assets:Cash USD\n"
+        "2025-01-01 open Expenses:Food USD\n"
+        '2025-06-15 * "Day before period start"\n'
+        "  Expenses:Food  999 USD\n"
+        "  Assets:Cash\n"
+        '2025-06-16 * "Period start, inclusive"\n'
+        "  Expenses:Food  111 USD\n"
+        "  Assets:Cash\n"
+        '2025-06-20 * "Head of period"\n'
+        "  Expenses:Food  222 USD\n"
+        "  Assets:Cash\n"
+        '2025-07-01 * "First whole month"\n'
+        "  Expenses:Food  333 USD\n"
+        "  Assets:Cash\n"
+    )
+    snapshot = load_snapshot(ledger)
+    bars = WidgetConfig(
+        type="bars", title="Food", accounts=["Expenses"],
+        group_by=["account:2"], range="12m", granularity="monthly",
+    )
+    totals = {}
+    for granularity in ("monthly", "yearly"):
+        body = dashboard(
+            snapshot, [bars],
+            nw_period="12m", nw_granularity=granularity,
+            ie_period="12m", ie_granularity=granularity,
+            currency="USD", as_of=date(2026, 6, 15),
+        )
+        totals[granularity] = sum(
+            Decimal(b["expenses"]) for b in body["overview"]["income_expenses"]
+        )
+        if granularity == "monthly":
+            first = body["overview"]["income_expenses"][0]
+            assert (first["start"], first["end"], first["expenses"]) == (
+                "2025-06-16", "2025-06-30", "333",
+            )
+            widget_total = sum(
+                Decimal(v["value"])
+                for bucket in body["widgets"][0]["buckets"]
+                for v in bucket["values"]
+            )
+            assert widget_total == Decimal("666")
+            # Net-worth points gain the earlier bucket end, values sane.
+            points = body["overview"]["net_worth"]
+            assert points[0]["date"] == "2025-06-30"
+            assert Decimal(points[-1]["market"]) == Decimal("-1665")
+    assert totals == {"monthly": Decimal("666"), "yearly": Decimal("666")}
