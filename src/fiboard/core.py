@@ -14,6 +14,7 @@ import os
 import re
 import sys
 from collections import defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Context, Decimal, InvalidOperation
@@ -167,9 +168,21 @@ class PriceBook:
         return result
 
 
+def missing_cost_basis_message(
+    units: Decimal, commodity: str, account: str | None
+) -> str:
+    where = f" in {account}" if account else ""
+    return (
+        f"{dec_str(units)} {commodity}{where} has no recorded cost basis; "
+        "cost/book values assume market value. "
+        "Add a {cost} to the booking if the cost is known."
+    )
+
+
 @dataclass
 class ConversionWarning:
-    kind: str  # "missing-price" (warning) | "cross-rate" (info)
+    # "missing-price" | "missing-cost-basis" (warnings) | "cross-rate" (info)
+    kind: str
     commodity: str
     target: str
     message: str
@@ -193,11 +206,22 @@ class ConversionWarning:
 
 
 class Converter:
-    def __init__(self, prices: PriceBook, mode: str, target: str, on: date) -> None:
+    def __init__(
+        self,
+        prices: PriceBook,
+        mode: str,
+        target: str,
+        on: date,
+        operating_currencies: Collection[str] = (),
+    ) -> None:
         self.prices = prices
         self.mode = mode  # "market" | "cost" | "units"
         self.target = target
         self.on = on
+        # Cash in an operating currency is face value in cost mode;
+        # a cost-less position in anything else is valued at market
+        # by assumption, which the warning below makes visible.
+        self.operating_currencies = frozenset(operating_currencies)
         # Keyed by (kind, commodity, target, account): missing-price
         # warnings are per account (the ADR requires naming it), while
         # cross/inverse info carries no account and dedups per pair.
@@ -270,6 +294,23 @@ class Converter:
         """Converted value, or None if unvaluable / units mode."""
         if self.mode == "units":
             return None
+        if (
+            self.mode == "cost"
+            and position.cost_number is None
+            and position.units != 0
+            and position.commodity not in self.operating_currencies
+        ):
+            self._warn(
+                ConversionWarning(
+                    "missing-cost-basis",
+                    position.commodity,
+                    self.target,
+                    missing_cost_basis_message(
+                        position.units, position.commodity, account
+                    ),
+                    account=account,
+                )
+            )
         amount, currency = self.base_amount(position)
         return self._convert_amount(amount, currency, account)
 
@@ -383,6 +424,13 @@ class Snapshot:
             return self.operating_currencies[0]
         return "USD"
 
+    @property
+    def face_value_currencies(self) -> frozenset[str]:
+        """Currencies whose cost-less balances are plain cash at face
+        value in cost mode: the operating currencies, or the default
+        currency when none are declared."""
+        return frozenset(self.operating_currencies or [self.default_currency])
+
     def diagnostics(self) -> list[Diagnostic]:
         result: list[Diagnostic] = []
         for error in self.errors:
@@ -415,6 +463,40 @@ class Snapshot:
                     detail=detail,
                 )
             )
+        result.extend(self._missing_cost_basis_diagnostics())
+        return result
+
+    def _missing_cost_basis_diagnostics(self) -> list[Diagnostic]:
+        """Warn per account+commodity with a net cost-less balance in a
+        balance account (assets/liabilities roots), for commodities
+        that are not operating currencies. Cost/book values keep
+        assuming market value — the warning only makes that visible.
+        Evaluated over the whole loaded snapshot, like the load
+        diagnostics above; lot matching is the reports' own, so a
+        position netted to zero does not warn."""
+        by_account = aggregate_positions(
+            self.transactions,
+            roots=self.roots.balance,
+            balance_roots=self.roots.balance,
+        )
+        result = []
+        for account in sorted(by_account):
+            positions = sorted(by_account[account].items())
+            for (commodity, cost_number, _cost_currency), units in positions:
+                if (
+                    cost_number is None
+                    and units != 0
+                    and commodity not in self.face_value_currencies
+                ):
+                    result.append(
+                        Diagnostic(
+                            severity="warning",
+                            kind="missing-cost-basis",
+                            message=missing_cost_basis_message(
+                                units, commodity, account
+                            ),
+                        )
+                    )
         return result
 
     def file_signatures(self) -> dict[str, tuple[int, int]]:
@@ -942,7 +1024,8 @@ def balance_sheet(
     show_zero: bool,
     show_closed: bool,
 ) -> dict[str, Any]:
-    converter = Converter(snapshot.prices, mode, currency, as_of)
+    converter = Converter(snapshot.prices, mode, currency, as_of,
+        operating_currencies=snapshot.face_value_currencies)
     account_roots = snapshot.roots
     roots = (account_roots.assets, account_roots.liabilities, account_roots.equity)
     by_account = aggregate_positions(
@@ -1014,7 +1097,8 @@ def income_statement(
     show_closed: bool,
     tag: str | None = None,
 ) -> dict[str, Any]:
-    converter = Converter(snapshot.prices, mode, currency, date_to)
+    converter = Converter(snapshot.prices, mode, currency, date_to,
+        operating_currencies=snapshot.face_value_currencies)
     account_roots = snapshot.roots
     roots = (account_roots.income, account_roots.expenses)
     # Same semantics as the journal tag filter: exact match, a leading
@@ -1098,8 +1182,10 @@ def holdings(snapshot: Snapshot, *, as_of: date, currency: str) -> dict[str, Any
     postings elsewhere (e.g. income offsets for granted shares) are not
     holdings. Unvaluable rows carry nulls plus a conversion warning —
     never a silently absorbed zero."""
-    cost_converter = Converter(snapshot.prices, "cost", currency, as_of)
-    market_converter = Converter(snapshot.prices, "market", currency, as_of)
+    cost_converter = Converter(snapshot.prices, "cost", currency, as_of,
+        operating_currencies=snapshot.face_value_currencies)
+    market_converter = Converter(snapshot.prices, "market", currency, as_of,
+        operating_currencies=snapshot.face_value_currencies)
     by_account = aggregate_positions(
         snapshot.transactions, date_to=as_of, roots=(snapshot.roots.assets,),
         balance_roots=snapshot.roots.balance,

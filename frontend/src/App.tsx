@@ -559,6 +559,7 @@ function DiagnosticsBadge() {
 
 const WARNING_KIND_LABELS: Record<string, string> = {
   "missing-price": "Missing prices",
+  "missing-cost-basis": "Missing cost basis",
   "cross-rate": "Cross / inverse rates",
 };
 
@@ -567,9 +568,11 @@ function DiagnosticsPage() {
   const diagnostics = useDiagnostics();
   const conversion = useConversionWarnings();
   const diag = diagnostics.data?.diagnostics ?? [];
+  const errors = diag.filter((d) => d.severity === "error");
+  const diagWarnings = diag.filter((d) => d.severity !== "error");
   const warnings = conversion.data ?? [];
-  const byKind = new Map<string, typeof warnings>();
-  for (const warning of warnings) {
+  const byKind = new Map<string, { message: string; severity: string }[]>();
+  for (const warning of [...diagWarnings, ...warnings]) {
     byKind.set(warning.kind, [...(byKind.get(warning.kind) ?? []), warning]);
   }
   const kind = listKind({
@@ -607,17 +610,17 @@ function DiagnosticsPage() {
         </Card>
       )}
       <div className="space-y-4">
-        {diag.length > 0 && (
+        {errors.length > 0 && (
           <Card>
             <h2 className="mb-2 font-semibold text-error-ink">
-              Errors ({diag.length})
+              Errors ({errors.length})
             </h2>
             <p className="mb-3 text-sm text-muted">
               Problems reported by Beancount while loading — plugin failures, invalid
               directives, failed balance assertions, config errors.
             </p>
             <ul className="space-y-1.5 text-sm">
-              {diag.map((d, i) => (
+              {errors.map((d, i) => (
                 <li key={i}>
                   <span className="font-mono text-xs">{d.kind}</span> {d.message}
                   {d.filename && (

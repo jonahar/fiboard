@@ -646,3 +646,29 @@ def test_monthly_flow_total_matches_yearly(tmp_path):
             assert points[0]["date"] == "2025-06-30"
             assert Decimal(points[-1]["market"]) == Decimal("-1665")
     assert totals == {"monthly": Decimal("666"), "yearly": Decimal("666")}
+
+
+def test_costless_security_book_value_warns(tmp_path):
+    # Book value keeps assuming market value for a cost-less
+    # position; the overview warnings make the assumption visible.
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Broker\n"
+        "2024-01-01 open Equity:Opening USD\n"
+        '2024-01-02 * "Gift"\n'
+        "  Assets:Broker 10 ACME @ 15 USD\n"
+        "  Equity:Opening -150 USD\n"
+        "2024-01-31 price ACME 15 USD\n"
+    )
+    snapshot = load_snapshot(ledger)
+    overview = run(snapshot, [])["overview"]
+    point = overview["net_worth"][-1]
+    assert Decimal(point["market"]) == Decimal("150")
+    assert Decimal(point["book"]) == Decimal("150")
+    assert Decimal(point["gain"]) == Decimal("0")
+    assert point["incomplete"] is False
+    warnings = [w for w in overview["warnings"] if w["kind"] == "missing-cost-basis"]
+    assert len(warnings) == 1
+    assert warnings[0]["severity"] == "warning"
+    assert "10 ACME in Assets:Broker " in warnings[0]["message"]

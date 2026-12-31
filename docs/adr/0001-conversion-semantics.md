@@ -44,10 +44,16 @@ cost.
   commodity. There is no single total; totals are per-commodity.
 - **cost** — a position is valued at `units × cost` in the cost currency,
   then converted to the target currency at the valuation date. Positions
-  without cost (plain currency holdings) are valued at face amount and
-  converted. This answers "what did I put in, in today's target
-  currency terms" — FX movement on the cost basis is included, market
-  movement of the asset is not.
+  without cost in an operating currency (plain cash holdings) are valued
+  at face amount and converted. A cost-less position in any other
+  commodity (e.g. gifted shares booked without a `{cost}`) is valued at
+  market value in cost/book figures too — an explicit assumption, not a
+  silent one: Diagnostics warns per account and commodity, and cost-mode
+  reports carry the same warning. Booking an explicit cost (including
+  `{0 USD}` for a genuinely zero basis) silences it. This answers "what
+  did I put in, in today's target currency terms" — FX movement on the
+  cost basis is included, market movement of the asset is not, except
+  for cost-less positions under the assumption above.
 - **market** — a position is valued at `units × price` where price is
   looked up as of the valuation date (below), then converted to the
   target currency. Currency positions convert at the FX rate as of the

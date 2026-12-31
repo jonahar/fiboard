@@ -416,7 +416,8 @@ def _series_widget(
                         continue
                     for key in _posting_keys(widget, snapshot, posting.account, posting, txn_tags):
                         book.add_posting(posting.account, key[4], posting, txn.date)
-            converter = Converter(snapshot.prices, widget.conversion, currency, bucket.end)
+            converter = Converter(snapshot.prices, widget.conversion, currency, bucket.end,
+                operating_currencies=snapshot.face_value_currencies)
             per_bucket.append(
                 _grouped_values(widget, snapshot, book.positions(), converter)
             )
@@ -459,7 +460,8 @@ def _flow_buckets(
     warnings: dict[tuple[str, str, str, str], Any],
 ) -> list[tuple[dict[str, Decimal], bool]]:
     converters = [
-        Converter(snapshot.prices, widget.conversion, currency, bucket.end)
+        Converter(snapshot.prices, widget.conversion, currency, bucket.end,
+            operating_currencies=snapshot.face_value_currencies)
         for bucket in buckets
     ]
     grouped: list[dict[str, Decimal]] = [defaultdict(Decimal) for _ in buckets]
@@ -569,7 +571,8 @@ def _compute_widget(
         return base
     try:
         if widget.type in ("allocation", "table", "top"):
-            converter = Converter(snapshot.prices, widget.conversion, widget_currency, as_of)
+            converter = Converter(snapshot.prices, widget.conversion, widget_currency, as_of,
+                operating_currencies=snapshot.face_value_currencies)
             positions = _balance_positions(widget, snapshot, as_of)
             grouped, incomplete = _grouped_values(widget, snapshot, positions, converter)
             rows, total = _rows(widget, grouped)
@@ -637,7 +640,8 @@ def _net_worth(
         totals: dict[str, Decimal] = {}
         incomplete = False
         for mode in ("market", "cost"):
-            converter = Converter(snapshot.prices, mode, currency, bucket.end)
+            converter = Converter(snapshot.prices, mode, currency, bucket.end,
+                operating_currencies=snapshot.face_value_currencies)
             total = ZERO
             for (account, commodity, cost_number, cost_currency, _tag), units in (
                 positions.items()
@@ -685,7 +689,14 @@ def _income_expenses(
     buckets = make_buckets(period, granularity, as_of, first)
     warnings: dict[tuple[str, str, str, str], Any] = {}
     converters = [
-        Converter(snapshot.prices, "market", currency, bucket.end) for bucket in buckets
+        Converter(
+            snapshot.prices,
+            "market",
+            currency,
+            bucket.end,
+            operating_currencies=snapshot.face_value_currencies,
+        )
+        for bucket in buckets
     ]
     income = [ZERO] * len(buckets)
     expenses = [ZERO] * len(buckets)

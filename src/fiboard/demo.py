@@ -93,6 +93,9 @@ def generate_demo_ledger(today: date | None = None) -> str:
         'option "title" "FiBoard demo"',
         'option "operating_currency" "USD"',
         'option "operating_currency" "EUR"',
+        # ILS cash is held regularly, so it is an operating currency
+        # too; otherwise it would warn as a cost-less position.
+        'option "operating_currency" "ILS"',
         "",
         f"{start} commodity GLBX",
         '  name: "Global Equity Fund"',

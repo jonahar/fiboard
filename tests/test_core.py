@@ -772,3 +772,176 @@ def test_custom_account_roots_reports(tmp_path):
         c for c in commodities(snapshot)["commodities"] if c["commodity"] == "ACME"
     )
     assert Decimal(acme["held_units"]) == Decimal("10")
+
+
+def _snapshot(tmp_path, body, name="main.beancount"):
+    ledger = tmp_path / name
+    ledger.write_text(body)
+    return load_snapshot(ledger)
+
+
+GIFT_LEDGER = """\
+option "operating_currency" "USD"
+2024-01-01 open Assets:Broker
+2024-01-01 open Assets:Cash USD
+2024-01-01 open Equity:Opening USD
+2024-01-02 * "Gift"
+  Assets:Broker 10 ACME @ 15 USD
+  Equity:Opening -150 USD
+2024-01-31 price ACME 15 USD
+"""
+
+
+def test_costless_security_warns_but_calculation_unchanged(tmp_path):
+    snapshot = _snapshot(tmp_path, GIFT_LEDGER)
+    (diag,) = snapshot.diagnostics()
+    assert diag.severity == "warning"
+    assert diag.kind == "missing-cost-basis"
+    assert diag.message == (
+        "10 ACME in Assets:Broker has no recorded cost basis; "
+        "cost/book values assume market value. "
+        "Add a {cost} to the booking if the cost is known."
+    )
+
+    # The assumption is warned about, not changed: cost mode still
+    # values the position at market, complete, and Holdings still
+    # omits the cost-less position.
+    cost = balance_sheet(
+        snapshot, as_of=date(2024, 1, 31), mode="cost", currency="USD",
+        show_zero=False, show_closed=False,
+    )
+    assert Decimal(cost["totals"]["assets"]) == Decimal("150")
+    assert cost["totals"]["incomplete"] is False
+    assert [w["kind"] for w in cost["warnings"]] == ["missing-cost-basis"]
+    assert cost["warnings"][0]["severity"] == "warning"
+    assert cost["warnings"][0]["account"] == "Assets:Broker"
+
+    market = balance_sheet(
+        snapshot, as_of=date(2024, 1, 31), mode="market", currency="USD",
+        show_zero=False, show_closed=False,
+    )
+    assert Decimal(market["totals"]["assets"]) == Decimal("150")
+    assert market["warnings"] == []
+
+    held = holdings(snapshot, as_of=date(2024, 1, 31), currency="USD")
+    assert held["rows"] == []
+
+
+def test_costless_cash_and_costed_lots_do_not_warn(tmp_path):
+    snapshot = _snapshot(
+        tmp_path,
+        """\
+option "operating_currency" "USD"
+option "operating_currency" "EUR"
+2024-01-01 open Assets:Cash USD
+2024-01-01 open Assets:Euro EUR
+2024-01-01 open Assets:Broker
+2024-01-01 open Equity:Opening USD
+2024-01-02 * "Opening"
+  Assets:Cash 100 USD
+  Assets:Euro 50 EUR @ 1.1 USD
+  Assets:Broker 10 ACME {10 USD}
+  Assets:Broker 5 BETA {0 USD}
+  Equity:Opening -255 USD
+2024-01-31 price ACME 15 USD
+2024-01-31 price BETA 20 USD
+2024-01-31 price EUR 1.1 USD
+""",
+    )
+    # Operating-currency cash is face value; an explicit {0 USD} cost
+    # asserts zero basis. Neither warns.
+    assert snapshot.diagnostics() == []
+
+
+def test_costless_position_closed_or_netted(tmp_path):
+    closed = _snapshot(
+        tmp_path,
+        GIFT_LEDGER
+        + """\
+2024-02-01 * "Sell"
+  Assets:Broker -10 ACME @ 15 USD
+  Assets:Cash 150 USD
+""",
+        name="closed.beancount",
+    )
+    assert closed.diagnostics() == []
+
+    partial = _snapshot(
+        tmp_path,
+        GIFT_LEDGER
+        + """\
+2024-02-01 * "Sell some"
+  Assets:Broker -4 ACME @ 15 USD
+  Assets:Cash 60 USD
+""",
+        name="partial.beancount",
+    )
+    (diag,) = partial.diagnostics()
+    assert diag.message.startswith("6 ACME in Assets:Broker ")
+
+    # A cost-less reduction closing a cost lot leaves nothing to warn.
+    expired = _snapshot(
+        tmp_path,
+        """\
+option "operating_currency" "USD"
+2024-01-01 open Assets:Broker
+2024-01-01 open Assets:Cash USD
+2024-01-02 * "Buy"
+  Assets:Broker 10 ACME {10 USD}
+  Assets:Cash -100 USD
+2024-02-01 * "Expiry"
+  Assets:Broker -10 ACME @ 0 USD
+""",
+        name="expired.beancount",
+    )
+    assert expired.diagnostics() == []
+
+
+def test_costless_short_and_liability_warn(tmp_path):
+    snapshot = _snapshot(
+        tmp_path,
+        """\
+option "operating_currency" "USD"
+2024-01-01 open Assets:Broker
+2024-01-01 open Assets:Cash USD
+2024-01-01 open Liabilities:Loan
+2024-01-01 open Equity:Opening
+2024-01-02 * "Short"
+  Assets:Broker -10 ACME @ 15 USD
+  Assets:Cash 150 USD
+2024-01-03 * "Borrowed shares"
+  Equity:Opening 5 BETA
+  Liabilities:Loan -5 BETA
+2024-01-31 price ACME 15 USD
+2024-01-31 price BETA 20 USD
+""",
+    )
+    messages = [d.message for d in snapshot.diagnostics()]
+    assert messages == [
+        "-10 ACME in Assets:Broker has no recorded cost basis; "
+        "cost/book values assume market value. "
+        "Add a {cost} to the booking if the cost is known.",
+        "-5 BETA in Liabilities:Loan has no recorded cost basis; "
+        "cost/book values assume market value. "
+        "Add a {cost} to the booking if the cost is known.",
+    ]
+
+
+def test_costless_security_custom_roots_warn(tmp_path):
+    snapshot = _snapshot(
+        tmp_path,
+        """\
+option "name_assets" "Actifs"
+option "name_equity" "Capital"
+option "operating_currency" "USD"
+2024-01-01 open Actifs:Broker
+2024-01-01 open Capital:Opening USD
+2024-01-02 * "Gift"
+  Actifs:Broker 10 ACME @ 15 USD
+  Capital:Opening -150 USD
+2024-01-31 price ACME 15 USD
+""",
+    )
+    (diag,) = snapshot.diagnostics()
+    assert diag.kind == "missing-cost-basis"
+    assert "10 ACME in Actifs:Broker " in diag.message
