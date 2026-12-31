@@ -108,7 +108,10 @@ def main(argv: list[str] | None = None) -> int:
     import uvicorn
 
     uvicorn.run(
-        create_app(service, prefix=prefix, allowed_hosts=args.allowed_host), host=args.host, port=args.port, log_level="warning"
+        create_app(service, prefix=prefix, allowed_hosts=args.allowed_host),
+        host=args.host,
+        port=args.port,
+        log_level="warning",
     )
     return 0
 

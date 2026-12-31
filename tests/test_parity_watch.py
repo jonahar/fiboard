@@ -103,3 +103,175 @@ def test_watch_stale_then_reload(tmp_path):
     assert service.is_stale() is False
     assert service.snapshot.snapshot_id != first_snapshot
     assert service.status()["transaction_count"] == 6
+
+
+def _write_ledger(tmp_path, text=None):
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(
+        text
+        or (
+            'option "operating_currency" "USD"\n'
+            "2024-01-01 open Assets:Cash USD\n"
+            "2024-01-01 open Equity:Opening USD\n"
+            '2024-01-02 * "Open"\n'
+            "  Assets:Cash 10 USD\n"
+            "  Equity:Opening -10 USD\n"
+        )
+    )
+    return ledger
+
+
+def test_config_created_and_deleted_marks_stale(tmp_path):
+    service = LedgerService(_write_ledger(tmp_path))
+    assert service.is_stale() is False
+    assert service.status()["settings"]["default_page"] == "dashboard"
+
+    config = tmp_path / "fiboard.toml"
+    config.write_text('default_page = "journal"\n')
+    assert service.is_stale() is True
+    service.reload()
+    assert service.is_stale() is False
+    assert service.status()["settings"]["default_page"] == "journal"
+    assert service.status()["config_file"] == str(config)
+
+    config.unlink()
+    assert service.is_stale() is True
+    service.reload()
+    assert service.is_stale() is False
+    assert service.status()["settings"]["default_page"] == "dashboard"
+
+
+def test_option_only_include_marks_stale_and_changes_snapshot(tmp_path):
+    (tmp_path / "opts.beancount").write_text(
+        'option "operating_currency" "EUR"\n'
+    )
+    ledger = _write_ledger(
+        tmp_path,
+        'include "opts.beancount"\n'
+        "2024-01-01 open Assets:Cash EUR\n"
+        "2024-01-01 open Equity:Opening EUR\n"
+        '2024-01-02 * "Open"\n'
+        "  Assets:Cash 10 EUR\n"
+        "  Equity:Opening -10 EUR\n",
+    )
+    service = LedgerService(ledger)
+    assert service.status()["default_currency"] == "EUR"
+    first_id = service.snapshot.snapshot_id
+
+    (tmp_path / "opts.beancount").write_text(
+        'option "operating_currency" "USD"\n'
+    )
+    assert service.is_stale() is True
+    service.reload()
+    assert service.is_stale() is False
+    assert service.snapshot.snapshot_id != first_id
+    assert service.status()["default_currency"] == "USD"
+
+
+def test_plugin_edit_marks_stale_and_reload_picks_it_up(tmp_path):
+    plugin = tmp_path / "watchplugin.py"
+    plugin.write_text(
+        "def transform(entries, options_map):\n"
+        "    return [\n"
+        "        e._replace(narration='v1') if hasattr(e, 'narration') else e\n"
+        "        for e in entries\n"
+        "    ], []\n"
+        "__plugins__ = ['transform']\n"
+    )
+    ledger = _write_ledger(
+        tmp_path,
+        'option "operating_currency" "USD"\n'
+        'plugin "watchplugin"\n'
+        "2024-01-01 open Assets:Cash USD\n"
+        "2024-01-01 open Equity:Opening USD\n"
+        '2024-01-02 * "Open"\n'
+        "  Assets:Cash 10 USD\n"
+        "  Equity:Opening -10 USD\n",
+    )
+    service = LedgerService(ledger)
+    assert service.snapshot.transactions[0].narration == "v1"
+    first_id = service.snapshot.snapshot_id
+
+    plugin.write_text(plugin.read_text().replace("'v1'", "'v2'"))
+    assert service.is_stale() is True
+    service.reload()
+    assert service.is_stale() is False
+    assert service.snapshot.snapshot_id != first_id
+    assert service.snapshot.transactions[0].narration == "v2"
+
+
+def test_plugin_created_after_failed_import_marks_stale(tmp_path):
+    ledger = _write_ledger(
+        tmp_path,
+        'option "operating_currency" "USD"\n'
+        'plugin "lateplugin"\n'
+        "2024-01-01 open Assets:Cash USD\n"
+        "2024-01-01 open Equity:Opening USD\n"
+        '2024-01-02 * "Open"\n'
+        "  Assets:Cash 10 USD\n"
+        "  Equity:Opening -10 USD\n",
+    )
+    service = LedgerService(ledger)
+    assert any(d.kind == "PluginLoadError" for d in service.diagnostics())
+    assert service.is_stale() is False
+
+    (tmp_path / "lateplugin.py").write_text("__plugins__ = []\n")
+    assert service.is_stale() is True
+    service.reload()
+    assert service.diagnostics() == []
+
+
+def test_failed_reload_keeps_previous_pair(tmp_path):
+    ledger = _write_ledger(tmp_path)
+    (tmp_path / "fiboard.toml").write_text('default_page = "journal"\n')
+    service = LedgerService(ledger)
+    snapshot_before, config_before = service.current()
+    status_before = service.status()
+
+    ledger.unlink()
+    ledger.mkdir()
+    try:
+        service.reload()
+        raise AssertionError("reload should have raised")
+    except OSError:
+        pass
+    # Previous pair intact and still serving consistently.
+    assert service.current() == (snapshot_before, config_before)
+    assert service.status()["snapshot_id"] == status_before["snapshot_id"]
+    assert service.status()["settings"]["default_page"] == "journal"
+
+    ledger.rmdir()
+    _write_ledger(tmp_path)
+    service.reload()
+    assert service.status()["transaction_count"] == 1
+
+
+def test_reload_with_load_errors_swaps_and_surfaces_diagnostics(tmp_path):
+    ledger = _write_ledger(tmp_path)
+    service = LedgerService(ledger)
+    first_id = service.snapshot.snapshot_id
+    with ledger.open("a") as handle:
+        handle.write(
+            '\n2024-01-03 * "Unbalanced"\n'
+            "  Assets:Cash 5 USD\n"
+            "  Equity:Opening -4 USD\n"
+        )
+    service.reload()
+    assert service.snapshot.snapshot_id != first_id
+    assert service.status()["diagnostics_count"] > 0
+    assert service.diagnostics()
+
+
+def test_current_pair_is_consistent_across_reload(tmp_path):
+    ledger = _write_ledger(tmp_path)
+    service = LedgerService(ledger)
+    snapshot_before, config_before = service.current()
+    with ledger.open("a") as handle:
+        handle.write("\n; comment\n")
+    service.reload()
+    # The captured pair still describes the old state as a unit.
+    assert snapshot_before.snapshot_id != service.snapshot.snapshot_id
+    assert config_before is not service.config
+    snapshot_after, _ = service.current()
+    assert snapshot_after is service.snapshot
+    assert service.status()["snapshot_id"] == snapshot_after.snapshot_id

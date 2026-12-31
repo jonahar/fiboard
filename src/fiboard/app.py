@@ -207,15 +207,17 @@ def create_app(
 
     @app.get(f"{prefix}/api/v1/diagnostics", response_model=DiagnosticsModel)
     def diagnostics() -> dict:
+        snapshot, _config = service.current()
         return {
-            "snapshot_id": service.snapshot.snapshot_id,
+            "snapshot_id": snapshot.snapshot_id,
             "diagnostics": [d.as_dict() for d in service.diagnostics()],
         }
 
     @app.get(f"{prefix}/api/v1/accounts", response_model=AccountsModel)
     def accounts() -> dict:
+        snapshot, _config = service.current()
         return {
-            "snapshot_id": service.snapshot.snapshot_id,
+            "snapshot_id": snapshot.snapshot_id,
             "accounts": service.accounts(),
         }
 
@@ -228,14 +230,15 @@ def create_app(
         currency: str | None = None,
         as_of: date | None = None,
     ) -> dict:
+        snapshot, config = service.current()
         return dashboard(
-            service.snapshot,
-            service.config.widgets,
+            snapshot,
+            config.widgets,
             nw_period=nw_period,
             nw_granularity=nw_granularity,
             ie_period=ie_period,
             ie_granularity=ie_granularity,
-            currency=currency or service.snapshot.default_currency,
+            currency=currency or snapshot.default_currency,
             as_of=as_of or date.today(),
         )
 
@@ -247,12 +250,13 @@ def create_app(
         show_zero: bool | None = None,
         show_closed: bool | None = None,
     ) -> dict:
-        settings = service.config.settings
+        snapshot, config = service.current()
+        settings = config.settings
         return balance_sheet(
-            service.snapshot,
+            snapshot,
             as_of=as_of or date.today(),
             mode=conversion,
-            currency=currency or service.snapshot.default_currency,
+            currency=currency or snapshot.default_currency,
             show_zero=settings.show_zero_balance_accounts if show_zero is None else show_zero,
             show_closed=settings.show_closed_accounts if show_closed is None else show_closed,
         )
@@ -267,15 +271,16 @@ def create_app(
         show_zero: bool | None = None,
         show_closed: bool | None = None,
     ) -> dict:
-        settings = service.config.settings
+        snapshot, config = service.current()
+        settings = config.settings
         end = to or date.today()
         start = from_ or date(end.year, 1, 1)
         result = income_statement(
-            service.snapshot,
+            snapshot,
             date_from=start,
             date_to=end,
             mode=conversion,
-            currency=currency or service.snapshot.default_currency,
+            currency=currency or snapshot.default_currency,
             show_zero=settings.show_zero_balance_accounts if show_zero is None else show_zero,
             show_closed=settings.show_closed_accounts if show_closed is None else show_closed,
             tag=tag,
@@ -288,22 +293,23 @@ def create_app(
         as_of: date | None = None,
         currency: str | None = None,
     ) -> dict:
+        snapshot, _config = service.current()
         return holdings(
-            service.snapshot,
+            snapshot,
             as_of=as_of or date.today(),
-            currency=currency or service.snapshot.default_currency,
+            currency=currency or snapshot.default_currency,
         )
 
     @app.get(f"{prefix}/api/v1/commodities", response_model=CommoditiesModel)
     def get_commodities() -> dict:
-        return commodities(service.snapshot)
+        return commodities(service.current()[0])
 
     @app.get(
         f"{prefix}/api/v1/commodities/{{commodity}}",
         response_model=CommodityDetailModel,
     )
     def get_commodity(commodity: str) -> dict:
-        detail = commodity_detail(service.snapshot, commodity)
+        detail = commodity_detail(service.current()[0], commodity)
         if detail is None:
             raise HTTPException(status_code=404, detail="Unknown commodity")
         return detail
@@ -319,7 +325,7 @@ def create_app(
         offset: Annotated[int, Query(ge=0)] = 0,
     ) -> dict:
         return journal(
-            service.snapshot,
+            service.current()[0],
             account=account,
             tag=tag,
             date_from=from_,
@@ -342,8 +348,9 @@ def create_app(
         # status first. default_page defaults to dashboard when no config
         # exists. The Location is path-only, so it stays correct behind a
         # TLS-terminating proxy regardless of forwarded host/proto.
+        _snapshot, config = service.current()
         return RedirectResponse(
-            f"{prefix}/{service.config.settings.default_page}", status_code=307
+            f"{prefix}/{config.settings.default_page}", status_code=307
         )
 
     app.get("/", include_in_schema=False)(root_redirect)
@@ -364,7 +371,7 @@ def create_app(
             # Theme before first paint: no flash of the wrong theme.
             # The toml theme (validated closed set) is the default; a
             # stored picker choice in localStorage wins over it.
-            theme = service.config.settings.theme
+            theme = service.current()[1].settings.theme
             html = html.replace("<html", f'<html data-theme="{theme}"', 1)
             theme_script = (
                 "<script>try{var t=localStorage.getItem('fiboard-theme');"

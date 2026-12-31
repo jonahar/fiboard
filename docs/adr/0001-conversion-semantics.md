@@ -115,20 +115,26 @@ The API still honors an explicit non-operating target in a URL.
 ## Snapshots and invalidation
 
 - A snapshot is one load of the ledger: entries, errors, options, and the
-  set of files read (main file + includes discovered from entry/error
-  origins, plus `fiboard.toml` if it exists at load time). Its ID is a
-  hash of those files' paths and contents; config defaults and CLI
-  choices are not hashed, and a `fiboard.toml` created after startup is
-  not in the watched set, so it does not mark the snapshot stale.
+  set of files read (main file + every include Beancount read, including
+  option-only ones, + the `fiboard.toml` candidate path whether or not
+  it exists yet, + local plugin module files). Its ID is a hash of
+  those files' paths and contents; config defaults and CLI choices are
+  not hashed. Creating or deleting `fiboard.toml`, editing an
+  option-only include, or editing local plugin code therefore marks
+  the snapshot stale, and reload re-imports local plugin modules from
+  disk (installed packages stay cached).
 - Every successful `/api/v1/…` response carries `snapshot_id` (error
   and static responses do not). A report and its journal drill-down
   computed from the same snapshot always agree.
 - File watching is stat-based polling of the snapshot's file set. When
   any file's mtime/size changes, status reports `stale: true` and the UI
   shows a Refresh button. Reload happens only on explicit user action
-  (or process start). A reload that produces load errors still replaces
-  the snapshot and surfaces the errors as diagnostics; it never keeps
-  serving the old numbers as if current.
+  (or process start). Config and snapshot swap as one atomic pair: a
+  reload that raises (e.g. the ledger path became unreadable) keeps the
+  previous pair serving and reports the failure, while a reload that
+  produces load errors still replaces the snapshot and surfaces the
+  errors as diagnostics; it never keeps serving the old numbers as if
+  current.
 
 ## Errors
 

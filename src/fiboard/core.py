@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import heapq
+import importlib.util
 import os
 import re
 import sys
@@ -427,6 +428,24 @@ class Snapshot:
         return signatures
 
 
+def _local_module_files(roots: list[Path]) -> dict[str, Path]:
+    """Imported modules living under the ledger/plugin roots, by name.
+
+    These are the user's plugin code (and its local helpers); FiBoard's
+    own package is never included."""
+    found: dict[str, Path] = {}
+    for name, module in list(sys.modules.items()):
+        if name == "__main__" or name.split(".", 1)[0] == "fiboard":
+            continue
+        filename = getattr(module, "__file__", None)
+        if not filename:
+            continue
+        path = Path(filename).resolve()
+        if any(path.is_relative_to(root) for root in roots):
+            found[name] = path
+    return found
+
+
 def load_snapshot(
     ledger_path: Path,
     extra_files: list[Path] | None = None,
@@ -437,12 +456,30 @@ def load_snapshot(
     # (the common layout: plugins next to the ledger); callers can add
     # more roots (e.g. a repo root containing a plugins/ package) via
     # python_paths / --python-path, and PYTHONPATH is honored as usual.
-    for path in [ledger_path.resolve().parent, *(python_paths or [])]:
-        path_entry = str(path.resolve())
+    roots = [ledger_path.resolve().parent, *(python_paths or [])]
+    roots = [path.resolve() for path in roots]
+    for path in roots:
+        path_entry = str(path)
         if path_entry not in sys.path:
             sys.path.insert(0, path_entry)
+    # Evict already-imported local modules so a reload re-imports plugin
+    # code from disk instead of running the cached copy. Installed
+    # packages (outside the roots) stay cached.
+    for name, path in _local_module_files(roots).items():
+        del sys.modules[name]
+        # A same-size edit within one second would otherwise reuse the
+        # cached bytecode (its validation is mtime-seconds + size).
+        cache_dir = path.parent / "__pycache__"
+        if cache_dir.is_dir():
+            for cached in cache_dir.glob(f"{path.stem}.*.pyc"):
+                cached.unlink(missing_ok=True)
+    importlib.invalidate_caches()
     entries, errors, options = loader.load_file(str(ledger_path))
     files: dict[str, Path] = {str(ledger_path): ledger_path}
+    # Every file Beancount read, including option-only includes that
+    # produce no entries.
+    for filename in options.get("include") or []:
+        files.setdefault(str(filename), Path(filename))
     for entry in entries:
         filename = (getattr(entry, "meta", None) or {}).get("filename")
         if filename:
@@ -451,6 +488,29 @@ def load_snapshot(
         filename = (getattr(error, "source", {}) or {}).get("filename")
         if filename:
             files.setdefault(filename, Path(filename))
+    # Plugin code is part of the snapshot: editing it marks stale and
+    # changes the snapshot ID. Local modules imported during the load
+    # (plugin + helpers) are watched; a plugin that failed to import
+    # gets its candidate paths watched so creating it marks stale.
+    for path in _local_module_files(roots).values():
+        files.setdefault(str(path), path)
+    for plugin in options.get("plugin") or []:
+        name = plugin[0] if isinstance(plugin, (tuple, list)) else str(plugin)
+        try:
+            spec = importlib.util.find_spec(name)
+        except (ImportError, ValueError):
+            spec = None
+        if spec is not None and spec.origin and spec.origin.endswith(".py"):
+            origin = Path(spec.origin)
+            files.setdefault(str(origin), origin)
+        elif spec is None:
+            relative = Path(*name.split("."))
+            for root in roots:
+                for candidate in (
+                    root / relative.with_suffix(".py"),
+                    root / relative / "__init__.py",
+                ):
+                    files.setdefault(str(candidate), candidate)
     for extra in extra_files or []:
         files.setdefault(str(extra), extra)
     digest = hashlib.sha256()
