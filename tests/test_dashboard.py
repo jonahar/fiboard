@@ -384,6 +384,93 @@ def test_filter_by_tag_without_grouping_by_tag(tmp_path):
     assert rows_by_label(results[1]) == {"Assets:Cash": Decimal("1000")}
 
 
+def _tagged_metadata_snapshot(tmp_path):
+    ledger = tmp_path / "tagged-metadata.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        "2024-01-01 open Assets:Cash USD\n"
+        "2024-01-01 open Expenses:Food USD\n"
+        '  category: "FoodCat"\n'
+        '2024-02-05 * "Groceries" #groceries #weekly\n'
+        "  Expenses:Food  50 USD\n"
+        "  Assets:Cash\n"
+    )
+    return load_snapshot(ledger)
+
+
+def test_filter_chain_decided_before_tag_counts_once(tmp_path):
+    # filter_by is a coalesce chain: account metadata already decides
+    # the label, so the posting must not expand (and count) per tag.
+    snap = _tagged_metadata_snapshot(tmp_path)
+    bars = WidgetConfig(
+        type="bars",
+        title="Food",
+        accounts=["Expenses"],
+        group_by=["account:2"],
+        range="all",
+        filter_by=["account-metadata:category", "tag"],
+        filter_group="FoodCat",
+    )
+    feb = run(snap, [bars])["widgets"][0]["buckets"][0]
+    assert {v["label"]: Decimal(v["value"]) for v in feb["values"]} == {
+        "Food": Decimal("50")
+    }
+
+
+def test_group_chain_decided_before_tag_counts_once(tmp_path):
+    snap = _tagged_metadata_snapshot(tmp_path)
+    table = WidgetConfig(
+        type="table",
+        title="Category",
+        accounts=["Expenses"],
+        group_by=["account-metadata:category", "tag"],
+    )
+    result = run(snap, [table])["widgets"][0]
+    assert rows_by_label(result) == {"FoodCat": Decimal("50")}
+
+
+def test_group_by_tag_respects_tags_selection(tmp_path):
+    # Grouping by tag counts once per tag, but a `tags` selection must
+    # not leak the posting's other tags as groups.
+    snap = _tagged_snapshot(tmp_path)
+    selected = WidgetConfig(
+        type="table",
+        title="Selected tag",
+        accounts=["Expenses"],
+        group_by=["tag"],
+        tags=["groceries"],
+    )
+    unselected = WidgetConfig(
+        type="table",
+        title="All tags",
+        accounts=["Expenses"],
+        group_by=["tag"],
+    )
+    results = run(snap, [selected, unselected])["widgets"]
+    assert rows_by_label(results[0]) == {"groceries": Decimal("50")}
+    assert rows_by_label(results[1]) == {
+        "groceries": Decimal("50"),
+        "weekly": Decimal("50"),
+        "Other": Decimal("20"),
+    }
+
+
+def test_group_by_tag_labels_collapse_counts_once(tmp_path):
+    snap = _tagged_snapshot(tmp_path)
+    table = WidgetConfig(
+        type="table",
+        title="Collapsed",
+        accounts=["Expenses"],
+        group_by=["tag"],
+        labels={"groceries": "Food", "weekly": "Food"},
+    )
+    result = run(snap, [table])["widgets"][0]
+    assert rows_by_label(result) == {
+        "Food": Decimal("50"),
+        "Other": Decimal("20"),
+    }
+
+
 def test_buckets_clip_first_bucket_to_period_start():
     # 12m yearly as of mid-June: the first yearly bucket starts at the
     # period start, not Jan 1, so flow covers exactly 12 months.

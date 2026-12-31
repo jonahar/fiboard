@@ -167,9 +167,13 @@ def group_label(
 
 
 # Aggregation key: (account, commodity, cost_number, cost_currency, tag).
-# Tag is populated when grouping by tag (a posting then counts once per
-# tag it carries) or when filtering by tag (only the key whose tag
-# passes the filter counts, so a multi-tag posting still counts once).
+# Tag is populated only when the tag source actually decides the group
+# or filter label for this posting (group_by/filter_by are coalesce
+# chains: an earlier non-empty source wins, and expanding by tag then
+# would count the posting once per tag under the same label). When tag
+# does decide grouping, a posting counts once per tag it carries —
+# restricted to the widget's `tags` selection when one is set, and
+# deduplicated when several tags map to the same display label.
 _AggKey = tuple[str, str, Decimal | None, str | None, str | None]
 
 
@@ -183,24 +187,59 @@ def _selected(
     return not widget.tags or bool(txn_tags.intersection(widget.tags))
 
 
+def _tag_decides(
+    chain: list[str] | None, snapshot: Snapshot, account: str, commodity: str
+) -> bool:
+    """True when `tag` is in the source chain and every earlier source
+    resolves empty for this posting, so the tag value is what the
+    chain's label depends on."""
+    if not chain or "tag" not in chain:
+        return False
+    earlier = chain[: chain.index("tag")]
+    return all(
+        not _resolve_source(source, snapshot, account, commodity, None)
+        for source in earlier
+    )
+
+
 def _posting_keys(
-    widget: WidgetConfig, account: str, posting: Any, txn_tags: set[str]
+    widget: WidgetConfig,
+    snapshot: Snapshot,
+    account: str,
+    posting: Any,
+    txn_tags: set[str],
 ) -> list[_AggKey]:
     commodity = posting.units.currency
     cost_number = posting.cost.number if posting.cost else None
     cost_currency = posting.cost.currency if posting.cost else None
-    grouping_by_tag = not widget.groups and "tag" in widget.group_by
-    filtering_by_tag = (
-        widget.filter_group is not None
-        and widget.filter_by is not None
-        and "tag" in widget.filter_by
+    grouping_by_tag = not widget.groups and _tag_decides(
+        widget.group_by, snapshot, account, commodity
     )
-    tags: list[str | None] = (
-        list(sorted(txn_tags)) or [None]
-        if grouping_by_tag or filtering_by_tag
-        else [None]
+    filtering_by_tag = widget.filter_group is not None and _tag_decides(
+        widget.filter_by, snapshot, account, commodity
     )
-    return [(account, commodity, cost_number, cost_currency, tag) for tag in tags]
+    if not grouping_by_tag and not filtering_by_tag:
+        return [(account, commodity, cost_number, cost_currency, None)]
+    tags: list[str | None] = list(sorted(txn_tags)) or [None]
+    if grouping_by_tag and widget.tags:
+        # The `tags` selection chose this posting; only the selected
+        # tags may become groups, not every tag it happens to carry.
+        tags = [tag for tag in tags if tag in widget.tags] or [None]
+    # Several tags can collapse to one outcome (labels mapping, or a
+    # filter that more than one tag passes while grouping elsewhere);
+    # the posting must then count once, not once per tag. Keys that
+    # fail the filter are kept as-is: they contribute nothing, and
+    # dropping them would change balance lot matching.
+    seen: set[str] = set()
+    keys: list[_AggKey] = []
+    for tag in tags:
+        if _passes_filter(widget, snapshot, account, commodity, tag):
+            label = group_label(widget, snapshot, account, commodity, tag)
+            if label in seen:
+                continue
+            seen.add(label)
+        keys.append((account, commodity, cost_number, cost_currency, tag))
+    return keys
 
 
 def _passes_filter(
@@ -322,7 +361,7 @@ def _balance_positions(
                 continue
             if not _selected(widget, posting.account, posting.units.currency, txn_tags):
                 continue
-            for key in _posting_keys(widget, posting.account, posting, txn_tags):
+            for key in _posting_keys(widget, snapshot, posting.account, posting, txn_tags):
                 book.add_posting(posting.account, key[4], posting, txn.date)
     return book.positions()
 
@@ -369,7 +408,7 @@ def _series_widget(
                         widget, posting.account, posting.units.currency, txn_tags
                     ):
                         continue
-                    for key in _posting_keys(widget, posting.account, posting, txn_tags):
+                    for key in _posting_keys(widget, snapshot, posting.account, posting, txn_tags):
                         book.add_posting(posting.account, key[4], posting, txn.date)
             converter = Converter(snapshot.prices, widget.conversion, currency, bucket.end)
             per_bucket.append(
@@ -432,7 +471,7 @@ def _flow_buckets(
                 continue
             keys = [
                 key
-                for key in _posting_keys(widget, posting.account, posting, txn_tags)
+                for key in _posting_keys(widget, snapshot, posting.account, posting, txn_tags)
                 if _passes_filter(widget, snapshot, key[0], key[1], key[4])
             ]
             if not keys:
