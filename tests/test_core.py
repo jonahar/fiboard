@@ -688,3 +688,87 @@ def test_cost_bearing_reduction_closes_matching_lot_before_cash():
         cost_number=Decimal("0.9"), cost_currency="EUR", on=date(2024, 1, 3),
     )
     assert book.positions() == {("Assets:X", "USD", None, None): Decimal(10)}
+
+
+CUSTOM_ROOTS_LEDGER = """\
+option "name_assets" "Actifs"
+option "name_liabilities" "Passifs"
+option "name_equity" "Capital"
+option "name_income" "Revenus"
+option "name_expenses" "Depenses"
+option "operating_currency" "USD"
+2024-01-01 open Actifs:Cash USD
+2024-01-01 open Actifs:Broker
+2024-01-01 open Passifs:Card USD
+2024-01-01 open Capital:Opening USD
+2024-01-01 open Revenus:Salary USD
+2024-01-01 open Depenses:Food USD
+2024-01-02 * "Opening"
+  Actifs:Cash 1000 USD
+  Capital:Opening -1000 USD
+2024-01-03 * "Salary"
+  Actifs:Cash 500 USD
+  Revenus:Salary -500 USD
+2024-01-04 * "Groceries"
+  Depenses:Food 100 USD
+  Actifs:Cash -100 USD
+2024-01-05 * "Buy"
+  Actifs:Broker 10 ACME {10 USD}
+  Actifs:Cash -100 USD
+2024-01-06 * "Card purchase"
+  Depenses:Food 30 USD
+  Passifs:Card -30 USD
+2024-01-31 price ACME 15 USD
+"""
+
+
+def test_custom_account_roots_reports(tmp_path):
+    from fiboard.core import commodities
+
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(CUSTOM_ROOTS_LEDGER)
+    snapshot = load_snapshot(ledger)
+    assert snapshot.diagnostics() == []
+    assert snapshot.roots.as_dict() == {
+        "assets": "Actifs",
+        "liabilities": "Passifs",
+        "equity": "Capital",
+        "income": "Revenus",
+        "expenses": "Depenses",
+    }
+
+    sheet = balance_sheet(
+        snapshot, as_of=date(2024, 1, 31), mode="market", currency="USD",
+        show_zero=False, show_closed=False,
+    )
+    assert [s["account"] for s in sheet["sections"]] == [
+        "Actifs", "Passifs", "Capital",
+    ]
+    # Cash 1300 + ACME at market 150; card 30; opening 1000.
+    assert Decimal(sheet["totals"]["assets"]) == Decimal("1450")
+    assert Decimal(sheet["totals"]["liabilities"]) == Decimal("30")
+    assert Decimal(sheet["totals"]["equity"]) == Decimal("1000")
+    assert Decimal(sheet["totals"]["net_income"]) == Decimal("370")
+    assert Decimal(sheet["totals"]["net_worth"]) == Decimal("1420")
+    assert sheet["totals"]["incomplete"] is False
+    # Credit roots display negated: Passifs section total is +30.
+    passifs = sheet["sections"][1]
+    assert Decimal(passifs["total"]) == Decimal("30")
+
+    statement = income_statement(
+        snapshot, date_from=date(2024, 1, 1), date_to=date(2024, 1, 31),
+        mode="market", currency="USD", show_zero=False, show_closed=False,
+    )
+    assert [s["account"] for s in statement["sections"]] == ["Revenus", "Depenses"]
+    assert Decimal(statement["totals"]["income"]) == Decimal("500")
+    assert Decimal(statement["totals"]["expenses"]) == Decimal("130")
+    assert Decimal(statement["totals"]["net"]) == Decimal("370")
+
+    held = holdings(snapshot, as_of=date(2024, 1, 31), currency="USD")
+    assert [row["account"] for row in held["rows"]] == ["Actifs:Broker"]
+    assert Decimal(held["rows"][0]["gain"]) == Decimal("50")
+
+    acme = next(
+        c for c in commodities(snapshot)["commodities"] if c["commodity"] == "ACME"
+    )
+    assert Decimal(acme["held_units"]) == Decimal("10")

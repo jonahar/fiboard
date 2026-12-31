@@ -545,3 +545,31 @@ def test_net_worth_gain_null_when_incomplete(tmp_path):
     last = overview["net_worth"][-1]
     assert last["incomplete"] is True
     assert last["gain"] is None
+
+
+def test_custom_account_roots_dashboard(tmp_path):
+    from test_core import CUSTOM_ROOTS_LEDGER
+
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(CUSTOM_ROOTS_LEDGER)
+    # No explicit accounts: defaults to the ledger's assets root.
+    widget = WidgetConfig(type="allocation", title="By account", group_by=["account:2"])
+    result = dashboard(
+        load_snapshot(ledger),
+        [widget],
+        nw_period="all",
+        nw_granularity="monthly",
+        ie_period="all",
+        ie_granularity="monthly",
+        currency="USD",
+        as_of=date(2024, 1, 31),
+    )
+    overview = result["overview"]
+    assert Decimal(overview["net_worth"][-1]["market"]) == Decimal("1420")
+    bucket = overview["income_expenses"][-1]
+    assert Decimal(bucket["income"]) == Decimal("500")
+    assert Decimal(bucket["expenses"]) == Decimal("130")
+    assert rows_by_label(result["widgets"][0]) == {
+        "Cash": Decimal("1300"),
+        "Broker": Decimal("150"),
+    }

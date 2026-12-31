@@ -178,9 +178,10 @@ _AggKey = tuple[str, str, Decimal | None, str | None, str | None]
 
 
 def _selected(
-    widget: WidgetConfig, account: str, commodity: str, txn_tags: set[str]
+    widget: WidgetConfig, snapshot: Snapshot, account: str, commodity: str, txn_tags: set[str]
 ) -> bool:
-    if not any(account_matches(pattern, account) for pattern in widget.accounts):
+    patterns = widget.accounts if widget.accounts is not None else [snapshot.roots.assets]
+    if not any(account_matches(pattern, account) for pattern in patterns):
         return False
     if widget.commodities and commodity not in widget.commodities:
         return False
@@ -310,7 +311,8 @@ class _BalanceBook:
     within each tag separately, mirroring plain per-tag aggregation.
     Flow accounts aggregate plainly."""
 
-    def __init__(self) -> None:
+    def __init__(self, balance_roots: tuple[str, str]) -> None:
+        self._balance_roots = balance_roots
         self._book = LotBook()
         self._plain: dict[_AggKey, Decimal] = defaultdict(Decimal)
 
@@ -319,7 +321,7 @@ class _BalanceBook:
     ) -> None:
         cost_number = posting.cost.number if posting.cost else None
         cost_currency = posting.cost.currency if posting.cost else None
-        if account.split(":", 1)[0] in ("Assets", "Liabilities"):
+        if account.split(":", 1)[0] in self._balance_roots:
             self._book.add(
                 (account, tag),
                 posting.units.currency,
@@ -351,7 +353,7 @@ class _BalanceBook:
 def _balance_positions(
     widget: WidgetConfig, snapshot: Snapshot, as_of: date
 ) -> dict[_AggKey, Decimal]:
-    book = _BalanceBook()
+    book = _BalanceBook(snapshot.roots.balance)
     for txn in snapshot.transactions:
         if txn.date > as_of:
             break
@@ -359,7 +361,7 @@ def _balance_positions(
         for posting in txn.postings:
             if posting.units is None or posting.units.number is None:
                 continue
-            if not _selected(widget, posting.account, posting.units.currency, txn_tags):
+            if not _selected(widget, snapshot, posting.account, posting.units.currency, txn_tags):
                 continue
             for key in _posting_keys(widget, snapshot, posting.account, posting, txn_tags):
                 book.add_posting(posting.account, key[4], posting, txn.date)
@@ -393,7 +395,7 @@ def _series_widget(
     per_bucket: list[tuple[dict[str, Decimal], bool]] = []
     warnings: dict[tuple[str, str, str, str], Any] = {}
     if widget.measure == "balance":
-        book = _BalanceBook()
+        book = _BalanceBook(snapshot.roots.balance)
         txns = snapshot.transactions
         index = 0
         for bucket in buckets:
@@ -405,7 +407,7 @@ def _series_widget(
                     if posting.units is None or posting.units.number is None:
                         continue
                     if not _selected(
-                        widget, posting.account, posting.units.currency, txn_tags
+                        widget, snapshot, posting.account, posting.units.currency, txn_tags
                     ):
                         continue
                     for key in _posting_keys(widget, snapshot, posting.account, posting, txn_tags):
@@ -467,7 +469,7 @@ def _flow_buckets(
         for posting in txn.postings:
             if posting.units is None or posting.units.number is None:
                 continue
-            if not _selected(widget, posting.account, posting.units.currency, txn_tags):
+            if not _selected(widget, snapshot, posting.account, posting.units.currency, txn_tags):
                 continue
             keys = [
                 key
@@ -608,12 +610,12 @@ def _net_worth(
     currency: str,
     as_of: date,
 ) -> tuple[list[dict[str, Any]], dict[tuple[str, str, str, str], Any]]:
-    """Net worth (Assets + Liabilities, signed) at each bucket end,
+    """Net worth (assets + liabilities roots, signed) at each bucket end,
     market and book (cost), computed incrementally."""
     first = snapshot.transactions[0].date if snapshot.transactions else None
     buckets = make_buckets(period, granularity, as_of, first)
     warnings: dict[tuple[str, str, str, str], Any] = {}
-    book = _BalanceBook()
+    book = _BalanceBook(snapshot.roots.balance)
     txns = snapshot.transactions
     index = 0
     points: list[dict[str, Any]] = []
@@ -622,7 +624,7 @@ def _net_worth(
             txn = txns[index]
             index += 1
             for posting in txn.postings:
-                if posting.account.split(":", 1)[0] not in ("Assets", "Liabilities"):
+                if posting.account.split(":", 1)[0] not in snapshot.roots.balance:
                     continue
                 if posting.units is None or posting.units.number is None:
                     continue
@@ -691,7 +693,7 @@ def _income_expenses(
         bucket_index = bisect_right(starts, txn.date) - 1
         for posting in txn.postings:
             root = posting.account.split(":", 1)[0]
-            if root not in ("Income", "Expenses"):
+            if root not in (snapshot.roots.income, snapshot.roots.expenses):
                 continue
             if posting.units is None or posting.units.number is None:
                 continue
@@ -705,7 +707,7 @@ def _income_expenses(
             )
             if value is None:
                 flow_incomplete[bucket_index] = True
-            elif root == "Income":
+            elif root == snapshot.roots.income:
                 income[bucket_index] -= value
             else:
                 expenses[bucket_index] += value

@@ -221,6 +221,19 @@ export interface components {
             /** Closed */
             closed: string | null;
         };
+        /** AccountRootsModel */
+        AccountRootsModel: {
+            /** Assets */
+            assets: string;
+            /** Liabilities */
+            liabilities: string;
+            /** Equity */
+            equity: string;
+            /** Income */
+            income: string;
+            /** Expenses */
+            expenses: string;
+        };
         /** AccountsModel */
         AccountsModel: {
             /** Snapshot Id */
@@ -574,6 +587,7 @@ export interface components {
             config_file: string | null;
             /** Diagnostics Count */
             diagnostics_count: number;
+            account_roots: components["schemas"]["AccountRootsModel"];
             /** Transaction Count */
             transaction_count: number;
             /** Tags */

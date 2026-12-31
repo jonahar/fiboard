@@ -71,6 +71,17 @@ import logoMark from "./logo-mark.svg";
 const StatusContext = createContext<Status | null>(null);
 const useStatus = () => useContext(StatusContext);
 
+// Actual account root names from the ledger's name_* options; the
+// English defaults until status loads.
+const DEFAULT_ROOTS = {
+  assets: "Assets",
+  liabilities: "Liabilities",
+  equity: "Equity",
+  income: "Income",
+  expenses: "Expenses",
+};
+const useRoots = () => useStatus()?.account_roots ?? DEFAULT_ROOTS;
+
 const rootRoute = createRootRoute({ component: Shell });
 
 const indexRoute = createRoute({
@@ -1071,6 +1082,7 @@ function AccountSections({
 }
 
 function BalanceSheetPage() {
+  const roots = useRoots();
   const search = balanceRoute.useSearch();
   const navigate = useNavigate({ from: balanceRoute.fullPath });
   const status = useStatus();
@@ -1105,9 +1117,9 @@ function BalanceSheetPage() {
           <WarningsHint warnings={data.warnings} />
           <div className="mb-4 grid gap-3 sm:grid-cols-3">
             <Headline label="Net worth" amount={netWorth} currency={data.currency} accent />
-            <Headline label="Assets" amount={totals.assets as string} currency={data.currency} />
+            <Headline label={roots.assets} amount={totals.assets as string} currency={data.currency} />
             <Headline
-              label="Liabilities"
+              label={roots.liabilities}
               amount={totals.liabilities as string}
               currency={data.currency}
             />
@@ -1130,7 +1142,8 @@ function BalanceSheetPage() {
                 </span>
               </div>
               <p className="mt-2 text-sm text-muted">
-                Assets = liabilities + equity + net income. Click any account to see its journal.
+                {roots.assets} = {roots.liabilities} + {roots.equity} + net income. Click any
+                account to see its journal.
               </p>
             </Card>
           </AccountSections>
@@ -1499,6 +1512,7 @@ function CommoditiesPage() {
 const PRICE_TABLE_CAP = 200;
 
 function CommodityPage() {
+  const roots = useRoots();
   const { commodity } = commodityRoute.useParams();
   const navigate = useNavigate();
   const status = useStatus();
@@ -1649,7 +1663,7 @@ function CommodityPage() {
                           >
                             {position.account}
                           </button>
-                          {position.account.startsWith("Assets") && (
+                          {position.account.split(":")[0] === roots.assets && (
                             <Link
                               to="/holdings"
                               className="ml-2 text-xs text-muted hover:text-accent"
@@ -1720,6 +1734,7 @@ function CommodityPage() {
 }
 
 function IncomeStatementPage() {
+  const roots = useRoots();
   const search = incomeRoute.useSearch();
   const navigate = useNavigate({ from: incomeRoute.fullPath });
   const status = useStatus();
@@ -1932,9 +1947,9 @@ function IncomeStatementPage() {
         <>
           <WarningsHint warnings={data.warnings} />
           <div className="mb-4 grid gap-3 sm:grid-cols-3">
-            <Headline label="Income" amount={totals.income as string} currency={data.currency} />
+            <Headline label={roots.income} amount={totals.income as string} currency={data.currency} />
             <Headline
-              label="Expenses"
+              label={roots.expenses}
               amount={totals.expenses as string}
               currency={data.currency}
             />
@@ -1944,14 +1959,14 @@ function IncomeStatementPage() {
           {conversion !== "units" && data.currency !== null && (
             <div className="mb-4 grid gap-3 lg:grid-cols-2">
               <BreakdownCard
-                title="Income by category"
-                section={data.sections.find((s) => s.account === "Income")}
+                title={`${roots.income} by category`}
+                section={data.sections.find((s) => s.account === roots.income)}
                 currency={data.currency}
                 emptyLabel="No income in this period."
               />
               <BreakdownCard
-                title="Expenses by category"
-                section={data.sections.find((s) => s.account === "Expenses")}
+                title={`${roots.expenses} by category`}
+                section={data.sections.find((s) => s.account === roots.expenses)}
                 currency={data.currency}
                 emptyLabel="No expenses in this period."
               />
@@ -2220,18 +2235,18 @@ function Segmented({
   );
 }
 
-const DASHBOARD_STARTER = `# Add your own charts in fiboard.toml, next to your ledger:
+const dashboardStarter = (assetsRoot: string) => `# Add your own charts in fiboard.toml, next to your ledger:
 [[dashboard.widgets]]
 type = "allocation"
 title = "By category"
-accounts = ["Assets"]
+accounts = ["${assetsRoot}"]
 group_by = ["account-metadata:category", "commodity-metadata:category"]
 default_label = "Uncategorized"
 
 [[dashboard.widgets]]
 type = "allocation"
 title = "By location"
-accounts = ["Assets"]
+accounts = ["${assetsRoot}"]
 group_by = "account-metadata:location"
 default_label = "Unspecified"`;
 
@@ -2359,6 +2374,7 @@ function OverviewCard({
 }
 
 function DashboardPage() {
+  const roots = useRoots();
   const search = dashboardRoute.useSearch();
   const navigate = useNavigate({ from: dashboardRoute.fullPath });
   const status = useStatus();
@@ -2499,7 +2515,7 @@ function DashboardPage() {
                 annotate in the ledger:
               </p>
               <pre className="overflow-x-auto rounded-lg bg-canvas p-3 font-mono text-xs leading-relaxed">
-                {DASHBOARD_STARTER}
+                {dashboardStarter(roots.assets)}
               </pre>
             </Card>
           ) : (

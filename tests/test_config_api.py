@@ -178,6 +178,9 @@ def test_invalid_widget_config_is_error_card(tmp_path, widget_toml, fragment):
     "widget_toml",
     [
         'type = "table"\ntitle = "T"\naccounts = ["Assets", "Assets:*:Checking", "*"]\n',
+        # Custom account roots (name_assets) are valid patterns,
+        # including non-ASCII root names.
+        'type = "table"\ntitle = "T"\naccounts = ["Actifs", "Vermögen:Bank"]\n',
         'type = "table"\ntitle = "T"\ntags = ["groceries", "weekly-shop"]\n',
         'type = "table"\ntitle = "T"\ncurrency = "USD"\ncommodities = ["BRK.B"]\n',
         'type = "table"\ntitle = "T"\nlimit = 5\n',

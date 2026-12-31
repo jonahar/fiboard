@@ -801,6 +801,39 @@
         ],
         "title": "AccountModel"
       },
+      "AccountRootsModel": {
+        "properties": {
+          "assets": {
+            "type": "string",
+            "title": "Assets"
+          },
+          "liabilities": {
+            "type": "string",
+            "title": "Liabilities"
+          },
+          "equity": {
+            "type": "string",
+            "title": "Equity"
+          },
+          "income": {
+            "type": "string",
+            "title": "Income"
+          },
+          "expenses": {
+            "type": "string",
+            "title": "Expenses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "assets",
+          "liabilities",
+          "equity",
+          "income",
+          "expenses"
+        ],
+        "title": "AccountRootsModel"
+      },
       "AccountsModel": {
         "properties": {
           "snapshot_id": {
@@ -1922,6 +1955,9 @@
             "type": "integer",
             "title": "Diagnostics Count"
           },
+          "account_roots": {
+            "$ref": "#/components/schemas/AccountRootsModel"
+          },
           "transaction_count": {
             "type": "integer",
             "title": "Transaction Count"
@@ -1973,6 +2009,7 @@
           "settings",
           "config_file",
           "diagnostics_count",
+          "account_roots",
           "transaction_count",
           "tags",
           "first_date",

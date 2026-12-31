@@ -14,6 +14,14 @@ class SettingsModel(BaseModel):
     show_closed_accounts: bool
 
 
+class AccountRootsModel(BaseModel):
+    assets: str
+    liabilities: str
+    equity: str
+    income: str
+    expenses: str
+
+
 class StatusModel(BaseModel):
     snapshot_id: str
     title: str
@@ -26,6 +34,7 @@ class StatusModel(BaseModel):
     settings: SettingsModel
     config_file: str | None
     diagnostics_count: int
+    account_roots: AccountRootsModel
     transaction_count: int
     tags: list[str]
     first_date: str | None

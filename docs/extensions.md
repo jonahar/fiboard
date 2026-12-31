@@ -43,7 +43,8 @@ excluded and flagged incomplete, never silently zeroed).
 
 - `type`, `title` — required in spirit; a missing title gets a
   generated one, an unknown type is an error card + diagnostic.
-- `accounts` — list of account patterns (default `["Assets"]`):
+- `accounts` — list of account patterns (default: the ledger's assets
+  root — `Assets`, or your `name_assets` option):
   exact (`Assets:Bank:Checking`), subtree (`Assets:Bank`, which includes
   postings directly on `Assets:Bank`), or glob with `*` per component
   (`Assets:*:Checking`; a trailing `*` matches the rest of the subtree,

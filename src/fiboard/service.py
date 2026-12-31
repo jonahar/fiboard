@@ -66,6 +66,7 @@ class LedgerService:
             "settings": self.config.settings.as_dict(),
             "config_file": str(self.config.path) if self.config.path else None,
             "diagnostics_count": len(self.diagnostics()),
+            "account_roots": snapshot.roots.as_dict(),
             "transaction_count": len(snapshot.transactions),
             "tags": snapshot.tags,
             "first_date": min(dates).isoformat() if dates else None,

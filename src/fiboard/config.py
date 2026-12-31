@@ -36,8 +36,6 @@ _GROUP_SOURCE_RE = re.compile(
 # Account patterns: colon-separated components, each a Beancount account
 # component or a whole-component `*` glob (a trailing `*` matches the
 # rest of the subtree). Partial globs like "Ba*" never match anything.
-_ACCOUNT_ROOT_RE = re.compile(r"^[A-Z][A-Za-z0-9-]*$")
-_ACCOUNT_COMPONENT_RE = re.compile(r"^[A-Z0-9][A-Za-z0-9-]*$")
 # Beancount commodity/currency names are uppercase (USD, ACME, BRK.B).
 _COMMODITY_RE = re.compile(r"^[A-Z][A-Z0-9'._-]*$")
 # Tag names as stored on transactions: no leading '#', no whitespace.
@@ -97,7 +95,9 @@ class WidgetConfig:
 
     type: str
     title: str
-    accounts: list[str] = field(default_factory=lambda: ["Assets"])
+    # None = the ledger's assets root (honoring name_assets); resolved
+    # against the snapshot when the widget computes.
+    accounts: list[str] | None = None
     group_by: list[str] = field(default_factory=lambda: ["account:2"])
     groups: list[WidgetGroup] = field(default_factory=list)
     default_label: str = "Other"
@@ -139,14 +139,19 @@ def _str_list(value: Any) -> list[str] | None:
 
 
 def _account_pattern_problem(pattern: str) -> str | None:
+    # Beancount account components start with an uppercase letter
+    # (roots) or uppercase/digit (below the root) and contain letters,
+    # digits, and hyphens. Unicode-aware so a custom root like
+    # "Vermögen" (name_assets) is accepted; a lowercase root can never
+    # match a real account.
     parts = pattern.split(":")
     for index, part in enumerate(parts):
         if part == "*":
             continue
         valid = (
-            _ACCOUNT_ROOT_RE.match(part)
-            if index == 0
-            else _ACCOUNT_COMPONENT_RE.match(part)
+            bool(part)
+            and all(char.isalnum() or char == "-" for char in part)
+            and (part[0].isupper() if index == 0 else part[0].isupper() or part[0].isdigit())
         )
         if not valid:
             return (

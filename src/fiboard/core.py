@@ -273,6 +273,39 @@ class Converter:
         return self._convert_amount(amount, currency, account)
 
 
+@dataclass(frozen=True)
+class AccountRoots:
+    """The five account roots, honoring Beancount's ``name_assets`` /
+    ``name_liabilities`` / ``name_equity`` / ``name_income`` /
+    ``name_expenses`` options. API field names stay
+    assets/liabilities/etc.; these are the actual account names."""
+
+    assets: str = "Assets"
+    liabilities: str = "Liabilities"
+    equity: str = "Equity"
+    income: str = "Income"
+    expenses: str = "Expenses"
+
+    @property
+    def balance(self) -> tuple[str, str]:
+        """Roots whose postings are balance positions (lots)."""
+        return (self.assets, self.liabilities)
+
+    @property
+    def credit(self) -> frozenset[str]:
+        """Roots with a credit-normal sign (displayed negated)."""
+        return frozenset({self.liabilities, self.equity, self.income})
+
+    def as_dict(self) -> dict[str, str]:
+        return {
+            "assets": self.assets,
+            "liabilities": self.liabilities,
+            "equity": self.equity,
+            "income": self.income,
+            "expenses": self.expenses,
+        }
+
+
 @dataclass
 class Snapshot:
     ledger_path: Path
@@ -315,6 +348,20 @@ class Snapshot:
             elif isinstance(entry, data.Transaction):
                 self.transactions.append(entry)
         self.transactions.sort(key=lambda t: (t.date, t.meta.get("lineno", 0)))
+
+    @property
+    def roots(self) -> AccountRoots:
+        defaults = AccountRoots()
+        values: dict[str, str] = {}
+        for field_name in ("assets", "liabilities", "equity", "income", "expenses"):
+            raw = self.options.get(f"name_{field_name}")
+            # A root is a single account component; anything else in the
+            # option cannot be a root accounts actually live under.
+            if isinstance(raw, str) and raw.strip() and ":" not in raw.strip():
+                values[field_name] = raw.strip()
+            else:
+                values[field_name] = getattr(defaults, field_name)
+        return AccountRoots(**values)
 
     @property
     def title(self) -> str:
@@ -429,8 +476,6 @@ def load_snapshot(
 
 PositionKey = tuple[str, Decimal | None, str | None]
 
-# Roots whose postings are balance positions (lots), as opposed to flows.
-_BALANCE_ROOTS = ("Assets", "Liabilities")
 
 
 @dataclass
@@ -627,8 +672,9 @@ def aggregate_positions(
     date_to: date | None = None,
     roots: tuple[str, ...] | None = None,
     tag: str | None = None,
+    balance_roots: tuple[str, ...] = ("Assets", "Liabilities"),
 ) -> dict[str, dict[PositionKey, Decimal]]:
-    """Positions by account as of ``date_to``. Assets/Liabilities postings
+    """Positions by account as of ``date_to``. Balance-root postings
     go through chronological lot matching (see LotBook) so a cost-less
     reduction closes lots instead of leaving a phantom position; flow
     accounts (Income/Expenses/Equity) aggregate plainly."""
@@ -652,7 +698,7 @@ def aggregate_positions(
                 continue
             cost_number = posting.cost.number if posting.cost else None
             cost_currency = posting.cost.currency if posting.cost else None
-            if root in _BALANCE_ROOTS:
+            if root in balance_roots:
                 book.add(
                     account,
                     posting.units.currency,
@@ -775,11 +821,13 @@ def prune_tree(
     return [node for node in nodes if keep(node) or node.children]
 
 
-CREDIT_ROOTS = {"Liabilities", "Equity", "Income"}
-
-
-def serialize_node(node: TreeNode, converter: Converter, sign: int = 1) -> dict[str, Any]:
-    if node.account in CREDIT_ROOTS:
+def serialize_node(
+    node: TreeNode,
+    converter: Converter,
+    sign: int = 1,
+    credit_roots: frozenset[str] = AccountRoots().credit,
+) -> dict[str, Any]:
+    if node.account in credit_roots:
         sign = -1
     return {
         "account": node.account,
@@ -798,7 +846,7 @@ def serialize_node(node: TreeNode, converter: Converter, sign: int = 1) -> dict[
             if amount != 0
         ],
         "children": [
-            serialize_node(child, converter, sign)
+            serialize_node(child, converter, sign, credit_roots)
             for child in sorted(node.children.values(), key=lambda c: c.account)
         ],
     }
@@ -835,8 +883,12 @@ def balance_sheet(
     show_closed: bool,
 ) -> dict[str, Any]:
     converter = Converter(snapshot.prices, mode, currency, as_of)
-    roots = ("Assets", "Liabilities", "Equity")
-    by_account = aggregate_positions(snapshot.transactions, date_to=as_of, roots=roots)
+    account_roots = snapshot.roots
+    roots = (account_roots.assets, account_roots.liabilities, account_roots.equity)
+    by_account = aggregate_positions(
+        snapshot.transactions, date_to=as_of, roots=roots,
+        balance_roots=account_roots.balance,
+    )
     all_accounts = set(snapshot.accounts_open) if (show_zero or show_closed) else None
     tree = build_tree(by_account, roots, converter, all_accounts=all_accounts)
     tree = prune_tree(
@@ -844,7 +896,9 @@ def balance_sheet(
         closed=snapshot.accounts_closed, as_of=as_of,
     )
     income_by_account = aggregate_positions(
-        snapshot.transactions, date_to=as_of, roots=("Income", "Expenses")
+        snapshot.transactions, date_to=as_of,
+        roots=(account_roots.income, account_roots.expenses),
+        balance_roots=account_roots.balance,
     )
     income_signed, income_incomplete = _signed_total(income_by_account, converter)
     present = {node.account for node in tree}
@@ -858,9 +912,9 @@ def balance_sheet(
     for root in roots:
         subset = {a: p for a, p in by_account.items() if a.split(":", 1)[0] == root}
         signed[root], _ = _signed_total(subset, converter)
-    assets = signed.get("Assets")
-    liabilities = signed.get("Liabilities")
-    equity = signed.get("Equity")
+    assets = signed.get(account_roots.assets)
+    liabilities = signed.get(account_roots.liabilities)
+    equity = signed.get(account_roots.equity)
     net_income = -income_signed if income_signed is not None else None
     totals = {
         "net_worth": (
@@ -880,7 +934,10 @@ def balance_sheet(
         "as_of": as_of.isoformat(),
         "conversion": mode,
         "currency": currency,
-        "sections": [serialize_node(node, converter) for node in tree],
+        "sections": [
+            serialize_node(node, converter, credit_roots=account_roots.credit)
+            for node in tree
+        ],
         "totals": totals,
         "warnings": [w.as_dict() for w in converter.warnings.values()],
     }
@@ -898,13 +955,14 @@ def income_statement(
     tag: str | None = None,
 ) -> dict[str, Any]:
     converter = Converter(snapshot.prices, mode, currency, date_to)
-    roots = ("Income", "Expenses")
+    account_roots = snapshot.roots
+    roots = (account_roots.income, account_roots.expenses)
     # Same semantics as the journal tag filter: exact match, a leading
     # "#" is optional. Only tagged transactions' postings count.
     normalized_tag = (tag.lstrip("#") if tag else None) or None
     by_account = aggregate_positions(
         snapshot.transactions, date_from=date_from, date_to=date_to,
-        roots=roots, tag=normalized_tag,
+        roots=roots, tag=normalized_tag, balance_roots=account_roots.balance,
     )
     all_accounts = set(snapshot.accounts_open) if (show_zero or show_closed) else None
     tree = build_tree(by_account, roots, converter, all_accounts=all_accounts)
@@ -923,8 +981,8 @@ def income_statement(
     for root in roots:
         subset = {a: p for a, p in by_account.items() if a.split(":", 1)[0] == root}
         signed[root], _ = _signed_total(subset, converter)
-    income = signed.get("Income")
-    expenses = signed.get("Expenses")
+    income = signed.get(account_roots.income)
+    expenses = signed.get(account_roots.expenses)
     net = None
     if income is not None and expenses is not None:
         net = -income - expenses
@@ -935,7 +993,10 @@ def income_statement(
         "tag": normalized_tag,
         "conversion": mode,
         "currency": currency,
-        "sections": [serialize_node(node, converter) for node in tree],
+        "sections": [
+            serialize_node(node, converter, credit_roots=account_roots.credit)
+            for node in tree
+        ],
         "totals": {
             "income": dec_str(-income) if income is not None else None,
             "expenses": dec_str(expenses) if expenses is not None else None,
@@ -973,14 +1034,15 @@ def _converted_total(
 def holdings(snapshot: Snapshot, *, as_of: date, currency: str) -> dict[str, Any]:
     """Asset positions with a cost basis, grouped by
     account/commodity/cost currency, with cost basis, market value, and
-    unrealized gain in the target currency. Assets only: cost-bearing
+    unrealized gain in the target currency. Assets root only: cost-bearing
     postings elsewhere (e.g. income offsets for granted shares) are not
     holdings. Unvaluable rows carry nulls plus a conversion warning —
     never a silently absorbed zero."""
     cost_converter = Converter(snapshot.prices, "cost", currency, as_of)
     market_converter = Converter(snapshot.prices, "market", currency, as_of)
     by_account = aggregate_positions(
-        snapshot.transactions, date_to=as_of, roots=("Assets",)
+        snapshot.transactions, date_to=as_of, roots=(snapshot.roots.assets,),
+        balance_roots=snapshot.roots.balance,
     )
     groups: dict[tuple[str, str, str], list[Position]] = defaultdict(list)
     for account, positions in by_account.items():
@@ -1102,10 +1164,9 @@ def holdings(snapshot: Snapshot, *, as_of: date, currency: str) -> dict[str, Any
 # Commodities and prices
 # ---------------------------------------------------------------------------
 
-# "Held" means balance-sheet positions: assets plus liabilities (a
-# liability in a commodity is a negative holding). Equity/Income/Expenses
-# postings are offsets and flows, not holdings.
-HELD_ROOTS = ("Assets", "Liabilities")
+# "Held" means balance-sheet positions: the assets plus liabilities
+# roots (a liability in a commodity is a negative holding). Equity /
+# income / expenses postings are offsets and flows, not holdings.
 
 
 def _commodity_names(snapshot: Snapshot) -> set[str]:
@@ -1147,7 +1208,10 @@ def _held_positions(
     by_account: dict[str, dict[PositionKey, Decimal]] | None = None,
 ) -> list[dict[str, Any]]:
     if by_account is None:
-        by_account = aggregate_positions(snapshot.transactions, roots=HELD_ROOTS)
+        by_account = aggregate_positions(
+            snapshot.transactions, roots=snapshot.roots.balance,
+            balance_roots=snapshot.roots.balance,
+        )
     groups: dict[tuple[str, str | None], list[Position]] = defaultdict(list)
     for account, positions in by_account.items():
         for (name, cost_number, cost_currency), units in positions.items():
@@ -1220,7 +1284,10 @@ def _commodity_summary(
 def commodities(snapshot: Snapshot) -> dict[str, Any]:
     """Every commodity seen in the ledger: commodity directives, price
     directives (either side), and posting units."""
-    by_account = aggregate_positions(snapshot.transactions, roots=HELD_ROOTS)
+    by_account = aggregate_positions(
+            snapshot.transactions, roots=snapshot.roots.balance,
+            balance_roots=snapshot.roots.balance,
+        )
     return {
         "snapshot_id": snapshot.snapshot_id,
         "commodities": [
