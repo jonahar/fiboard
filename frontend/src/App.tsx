@@ -52,6 +52,7 @@ import {
   type HoldingsSortKey,
   type SortDirection,
 } from "./holdings-sort";
+import { errorMessage, listKind } from "./query-state";
 import { scrollOptionIntoView } from "./scroll-option";
 import {
   validateCommoditiesSearch,
@@ -68,8 +69,18 @@ import {
 import { parseTreeSort, sortSections, type TreeSort } from "./tree-sort";
 import logoMark from "./logo-mark.svg";
 
-const StatusContext = createContext<Status | null>(null);
-const useStatus = () => useContext(StatusContext);
+type StatusState = {
+  status: Status | null;
+  error: Error | null;
+  retry: () => void;
+};
+const StatusContext = createContext<StatusState>({
+  status: null,
+  error: null,
+  retry: () => {},
+});
+const useStatus = () => useContext(StatusContext).status;
+const useStatusState = () => useContext(StatusContext);
 
 // Actual account root names from the ledger's name_* options; the
 // English defaults until status loads.
@@ -167,7 +178,7 @@ declare module "@tanstack/react-router" {
 }
 
 function IndexRedirect() {
-  const status = useStatus();
+  const { status, error, retry } = useStatusState();
   const navigate = useNavigate();
   const target = status?.settings.default_page;
   useEffect(() => {
@@ -175,7 +186,40 @@ function IndexRedirect() {
       void navigate({ to: `/${target}` as "/balance-sheet", replace: true });
     }
   }, [target, navigate]);
+  if (!status && error) {
+    return (
+      <div className="py-16">
+        <ErrorNotice
+          message={`Couldn't load the ledger status (${errorMessage(error)}). FiBoard may still be starting, or the server is unreachable.`}
+          onRetry={retry}
+        />
+      </div>
+    );
+  }
   return <p className="py-16 text-center text-muted">Loading…</p>;
+}
+
+/** Distinct failure state: never rendered as an empty/clean result. */
+function ErrorNotice({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry?: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-error-bg px-4 py-3 text-sm text-error-ink ring-1 ring-error-ink/30"
+    >
+      <span>{message}</span>
+      {onRetry && (
+        <button onClick={onRetry} className="font-medium underline">
+          Retry
+        </button>
+      )}
+    </div>
+  );
 }
 
 const THEMES = [
@@ -309,7 +353,7 @@ function Shell() {
             Ledger
           </div>
           <div className="mt-0.5 truncate text-sm font-semibold text-ink" title={status?.title}>
-            {status?.title ?? "loading…"}
+            {status?.title ?? (statusQuery.isError ? "unavailable" : "loading…")}
           </div>
         </div>
       </div>
@@ -345,7 +389,13 @@ function Shell() {
   );
 
   return (
-    <StatusContext.Provider value={status}>
+    <StatusContext.Provider
+      value={{
+        status,
+        error: statusQuery.error,
+        retry: () => void statusQuery.refetch(),
+      }}
+    >
       <div className="min-h-screen lg:flex">
         {/* Desktop sidebar */}
         <aside className="sticky top-0 hidden h-screen w-56 shrink-0 border-r border-line bg-card/60 lg:block">
@@ -398,6 +448,22 @@ function Shell() {
                 {reload.isPending ? "Refreshing…" : "Ledger changed — Refresh"}
               </button>
             </div>
+          )}
+          {reload.isError && (
+            <ErrorNotice
+              message={`Refresh failed (${errorMessage(reload.error)}). The ledger shown may be out of date.`}
+              onRetry={() => reload.mutate()}
+            />
+          )}
+          {statusQuery.isError && (
+            <ErrorNotice
+              message={
+                status
+                  ? `Couldn't refresh the ledger status (${errorMessage(statusQuery.error)}); showing the last known state.`
+                  : `Couldn't load the ledger status (${errorMessage(statusQuery.error)}). Reports can't load until this succeeds.`
+              }
+              onRetry={() => void statusQuery.refetch()}
+            />
           )}
           <div className="pt-2 lg:pt-6">
             <PluginBanner />
@@ -467,7 +533,19 @@ function DiagnosticsBadge() {
     (w) => w.severity === "warning",
   ).length;
   const count = (status?.diagnostics_count ?? 0) + warningCount;
-  if (!status || count === 0) return null;
+  if (!status) return null;
+  if (conversion.isError) {
+    return (
+      <span
+        aria-label="Diagnostics could not be loaded"
+        title="Diagnostics could not be loaded"
+        className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-error-ink px-1.5 text-[11px] font-semibold text-white"
+      >
+        !
+      </span>
+    );
+  }
+  if (count === 0) return null;
   return (
     <span
       aria-label={`${count} warning${count === 1 ? "" : "s"}`}
@@ -494,12 +572,35 @@ function DiagnosticsPage() {
   for (const warning of warnings) {
     byKind.set(warning.kind, [...(byKind.get(warning.kind) ?? []), warning]);
   }
-  const empty = diag.length === 0 && warnings.length === 0;
+  const kind = listKind({
+    hasData: !!diagnostics.data && !!conversion.data,
+    isLoading: diagnostics.isLoading || conversion.isLoading,
+    isError: diagnostics.isError || conversion.isError,
+    count: diag.length + warnings.length,
+  });
   return (
     <>
       <h1 className="mb-4 text-xl font-semibold">Diagnostics</h1>
-      {(diagnostics.isLoading || conversion.isLoading) && <p className="text-muted">Loading…</p>}
-      {empty && !diagnostics.isLoading && !conversion.isLoading && (
+      {kind === "loading" && <p className="text-muted">Loading…</p>}
+      {kind === "error" && (
+        <ErrorNotice
+          message={`Couldn't load diagnostics (${errorMessage(diagnostics.error ?? conversion.error)}), so this page can't say whether the ledger is clean.`}
+          onRetry={() => {
+            void diagnostics.refetch();
+            void conversion.refetch();
+          }}
+        />
+      )}
+      {kind === "ready" && (diagnostics.isError || conversion.isError) && (
+        <ErrorNotice
+          message={`Part of the diagnostics failed to load (${errorMessage(diagnostics.error ?? conversion.error)}); what is shown may be incomplete.`}
+          onRetry={() => {
+            void diagnostics.refetch();
+            void conversion.refetch();
+          }}
+        />
+      )}
+      {kind === "empty" && (
         <Card>
           <p className="text-muted">Nothing to report. The ledger loaded cleanly and
           every amount converts directly.</p>
@@ -2549,7 +2650,13 @@ function JournalPage() {
   });
   const transactions: Transaction[] =
     query.data?.pages.flatMap((page) => page.transactions) ?? [];
-  const total = query.data?.pages[0]?.total ?? 0;
+  const total = query.data?.pages[0]?.total;
+  const kind = listKind({
+    hasData: !!query.data,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    count: transactions.length,
+  });
 
   const parentRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
@@ -2616,11 +2723,36 @@ function JournalPage() {
             Clear filters
           </button>
         )}
-        <span className="ml-auto text-sm text-muted">{total} transactions</span>
+        <span className="ml-auto text-sm text-muted">
+          {total === undefined ? "…" : `${total} transactions`}
+        </span>
       </div>
+      {accounts.isError && (
+        <ErrorNotice
+          message={`Account suggestions couldn't load (${errorMessage(accounts.error)}); you can still type an account name.`}
+          onRetry={() => void accounts.refetch()}
+        />
+      )}
+      {kind === "ready" && query.isError && (
+        <ErrorNotice
+          message={`Couldn't load more transactions (${errorMessage(query.error)}); the list below may be incomplete.`}
+          onRetry={() => void query.fetchNextPage()}
+        />
+      )}
       <Card className="!p-0">
         <div ref={parentRef} className="h-[65vh] overflow-auto px-6">
-          {transactions.length === 0 && !query.isLoading && (
+          {kind === "loading" && (
+            <p className="py-10 text-center text-muted">Loading…</p>
+          )}
+          {kind === "error" && (
+            <div className="py-10">
+              <ErrorNotice
+                message={`Couldn't load transactions (${errorMessage(query.error)}).`}
+                onRetry={() => void query.refetch()}
+              />
+            </div>
+          )}
+          {kind === "empty" && (
             <p className="py-10 text-center text-muted">No transactions match these filters.</p>
           )}
           <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
@@ -2680,6 +2812,7 @@ function TransactionRow({
     enabled: expanded,
   });
   const shown = detail.data ?? txn;
+  const detailError = expanded && detail.isError;
   return (
     <div className="border-b border-line/60 py-3">
       <button className="flex w-full items-baseline gap-4 text-left" onClick={onToggle}>
@@ -2707,6 +2840,12 @@ function TransactionRow({
       </button>
       {expanded && (
         <div className="mt-3 ml-28 space-y-1 text-sm">
+          {detailError && (
+            <p role="alert" className="text-error-ink">
+              Couldn't load full transaction detail ({errorMessage(detail.error)});
+              showing the summary.
+            </p>
+          )}
           {shown.postings.map((posting, i) => (
             <div key={i} className="flex items-baseline justify-between gap-4">
               <span className="font-mono text-[13px]">{posting.account}</span>
