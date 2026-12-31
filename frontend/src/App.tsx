@@ -29,6 +29,12 @@ import { categoryBreakdown } from "./breakdown";
 import { Donut, GroupedBars, LineChart } from "./charts";
 import { priceChartSeries } from "./commodity-chart";
 import { searchAccounts } from "./account-search";
+import {
+  currencyBlurCommit,
+  currencyEnterCommit,
+  fuzzyBlurCommit,
+  fuzzyEnterCommit,
+} from "./combobox";
 import { filterCurrencies } from "./currency";
 import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
 import {
@@ -639,6 +645,9 @@ function CurrencyCombobox({
   const [highlight, setHighlight] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  // Set before a programmatic blur (select/Enter/Escape) so the blur
+  // handler does not commit the same edit a second time.
+  const skipBlurCommit = useRef(false);
 
   // Until the user types, show the full list (pinned first); typing filters.
   const options = filterCurrencies(currencies, dirty ? text : "", pinned);
@@ -659,10 +668,11 @@ function CurrencyCombobox({
   };
 
   const select = (currency: string) => {
-    onChange(currency);
+    if (currency !== value) onChange(currency);
     setText(currency);
     setDirty(false);
     setOpen(false);
+    skipBlurCommit.current = true;
     inputRef.current?.blur();
   };
 
@@ -670,6 +680,22 @@ function CurrencyCombobox({
     setText(value);
     setDirty(false);
     setOpen(false);
+  };
+
+  const commitBlur = () => {
+    if (skipBlurCommit.current) {
+      skipBlurCommit.current = false;
+      return;
+    }
+    const commit = currencyBlurCommit(text, value, currencies);
+    if (commit.action === "select") {
+      onChange(commit.value);
+      setText(commit.value);
+      setDirty(false);
+      setOpen(false);
+    } else {
+      revert();
+    }
   };
 
   return (
@@ -699,7 +725,7 @@ function CurrencyCombobox({
           setOpen(true);
           setHighlight(0);
         }}
-        onBlur={revert}
+        onBlur={commitBlur}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
@@ -713,10 +739,19 @@ function CurrencyCombobox({
             );
           } else if (e.key === "Enter") {
             e.preventDefault();
-            if (open && options[highlight]) select(options[highlight]);
+            // Empty text reverts; it must not select the first currency.
+            const commit = currencyEnterCommit(text, open ? options[highlight] : undefined);
+            if (commit.action === "select") {
+              select(commit.value);
+            } else {
+              revert();
+              skipBlurCommit.current = true;
+              inputRef.current?.blur();
+            }
           } else if (e.key === "Escape") {
             e.preventDefault();
             revert();
+            skipBlurCommit.current = true;
             inputRef.current?.blur();
           }
         }}
@@ -2035,6 +2070,9 @@ function FuzzyAutocomplete({
   const [highlight, setHighlight] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  // Set before a programmatic blur (select/Enter/Escape) so the blur
+  // handler does not commit the same edit a second time.
+  const skipBlurCommit = useRef(false);
   const matches = open ? searchAccounts(items, text.replace(/^#/, "")) : [];
 
   useEffect(() => {
@@ -2046,15 +2084,35 @@ function FuzzyAutocomplete({
   }, [highlight, open]);
 
   const select = (item: string) => {
-    onChange(item || undefined);
+    if (item !== value) onChange(item || undefined);
     setText(item);
     setOpen(false);
+    skipBlurCommit.current = true;
     inputRef.current?.blur();
   };
 
   const revert = () => {
     setText(value);
     setOpen(false);
+  };
+
+  const commitBlur = () => {
+    if (skipBlurCommit.current) {
+      skipBlurCommit.current = false;
+      return;
+    }
+    const commit = fuzzyBlurCommit(text, value, items);
+    if (commit.action === "select") {
+      onChange(commit.value);
+      setText(commit.value);
+      setOpen(false);
+    } else if (commit.action === "clear") {
+      onChange(undefined);
+      setText("");
+      setOpen(false);
+    } else {
+      revert();
+    }
   };
 
   return (
@@ -2074,17 +2132,21 @@ function FuzzyAutocomplete({
         className={`${inputClass} ${widthClass}`}
         placeholder={placeholder}
         value={open ? text : value}
-        onFocus={() => {
+        onFocus={(e) => {
           setText(value);
-          setHighlight(0);
+          const current = searchAccounts(items, value.replace(/^#/, "")).findIndex(
+            (match) => match.account === value,
+          );
+          setHighlight(Math.max(0, current));
           setOpen(true);
+          e.target.select();
         }}
         onChange={(e) => {
           setText(e.target.value);
           setHighlight(0);
           setOpen(true);
         }}
-        onBlur={revert}
+        onBlur={commitBlur}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
@@ -2098,12 +2160,15 @@ function FuzzyAutocomplete({
             );
           } else if (e.key === "Enter") {
             e.preventDefault();
-            // A highlighted suggestion wins; otherwise apply the raw text
-            // as typed, as before.
-            select(matches[highlight]?.account ?? text.trim().replace(/^#/, ""));
+            // Empty text clears the filter; it must not select the
+            // first suggestion. Otherwise a highlighted suggestion
+            // wins, or the raw text applies as typed.
+            const commit = fuzzyEnterCommit(text, matches[highlight]?.account);
+            select(commit.action === "select" ? commit.value : "");
           } else if (e.key === "Escape") {
             e.preventDefault();
             revert();
+            skipBlurCommit.current = true;
             inputRef.current?.blur();
           }
         }}
