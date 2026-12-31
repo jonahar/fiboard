@@ -53,47 +53,23 @@ import {
   type SortDirection,
 } from "./holdings-sort";
 import { scrollOptionIntoView } from "./scroll-option";
+import {
+  validateCommoditiesSearch,
+  validateDashboardSearch,
+  validateHoldingsSearch,
+  validateIncomeSearch,
+  validateJournalSearch,
+  validateReportSearch,
+  type Conversion,
+  type DashboardSearch,
+  type JournalSearch,
+  type ReportSearch,
+} from "./search-params";
 import { parseTreeSort, sortSections, type TreeSort } from "./tree-sort";
 import logoMark from "./logo-mark.svg";
 
 const StatusContext = createContext<Status | null>(null);
 const useStatus = () => useContext(StatusContext);
-
-type Conversion = "market" | "cost" | "units";
-interface ReportSearch {
-  conversion?: Conversion;
-  currency?: string;
-  as_of?: string;
-  from?: string;
-  to?: string;
-  preset?: string;
-  sort?: string;
-}
-interface IncomeSearch extends ReportSearch {
-  tag?: string;
-}
-interface HoldingsSearch extends ReportSearch {
-  sort?: string;
-  dir?: string;
-}
-interface DashboardSearch {
-  nw_period?: string;
-  nw_granularity?: string;
-  ie_period?: string;
-  ie_granularity?: string;
-  currency?: string;
-  as_of?: string;
-}
-interface CommoditiesSearch {
-  q?: string;
-}
-interface JournalSearch {
-  account?: string;
-  tag?: string;
-  from?: string;
-  to?: string;
-  q?: string;
-}
 
 const rootRoute = createRootRoute({ component: Shell });
 
@@ -105,32 +81,31 @@ const indexRoute = createRoute({
 const dashboardRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/dashboard",
-  validateSearch: (s: Record<string, unknown>): DashboardSearch => s as DashboardSearch,
+  validateSearch: validateDashboardSearch,
   component: DashboardPage,
 });
 const balanceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/balance-sheet",
-  validateSearch: (s: Record<string, unknown>): ReportSearch => s as ReportSearch,
+  validateSearch: validateReportSearch,
   component: BalanceSheetPage,
 });
 const incomeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/income-statement",
-  validateSearch: (s: Record<string, unknown>): IncomeSearch => s as IncomeSearch,
+  validateSearch: validateIncomeSearch,
   component: IncomeStatementPage,
 });
 const holdingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/holdings",
-  validateSearch: (s: Record<string, unknown>): HoldingsSearch => s as HoldingsSearch,
+  validateSearch: validateHoldingsSearch,
   component: HoldingsPage,
 });
 const commoditiesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/commodities",
-  validateSearch: (s: Record<string, unknown>): CommoditiesSearch =>
-    s as CommoditiesSearch,
+  validateSearch: validateCommoditiesSearch,
   component: CommoditiesPage,
 });
 const commodityRoute = createRoute({
@@ -153,7 +128,7 @@ const warningsRoute = createRoute({
 const journalRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/journal",
-  validateSearch: (s: Record<string, unknown>): JournalSearch => s as JournalSearch,
+  validateSearch: validateJournalSearch,
   component: JournalPage,
 });
 
