@@ -92,6 +92,25 @@ still good practice for logs and future absolute URLs. Without
 `--prefix`, FiBoard serves at the origin root, which also works behind a
 proxy on its own subdomain.
 
+**Allowed hosts:** as a DNS-rebinding guard, FiBoard only answers
+requests whose `Host` is `localhost` (or a `*.localhost` name), an IP
+literal, or an allowlisted domain; anything else gets a 400 explaining
+how to allowlist it. A proxy forwarding a domain `Host` (as in the
+nginx example above) therefore needs that domain allowlisted:
+
+```bash
+uvx fiboard --allowed-host example.com path/to/your-ledger.beancount
+# or, e.g. in Docker Compose:
+#   environment:
+#     FIBOARD_ALLOWED_HOSTS: example.com
+```
+
+`--allowed-host` is repeatable and `*.example.com` matches subdomains;
+`FIBOARD_ALLOWED_HOSTS` takes a comma-separated list. Direct access by
+IP (LAN, Tailscale) needs no allowlist entry. API writes additionally
+require a custom header the web UI sends, so other websites cannot
+trigger a ledger reload cross-site.
+
 ## Install as an app
 
 FiBoard ships a web app manifest, so when it is served over HTTPS (for

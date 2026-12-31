@@ -86,7 +86,7 @@ def test_detail_unknown_commodity(snapshot):
 
 
 def test_api_endpoints_and_404():
-    client = TestClient(create_app(LedgerService(FIXTURES / "commodities.beancount")))
+    client = TestClient(create_app(LedgerService(FIXTURES / "commodities.beancount")), base_url="http://localhost")
     listing = client.get("/api/v1/commodities")
     assert listing.status_code == 200
     assert listing.json()["snapshot_id"]

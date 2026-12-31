@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import re
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -70,15 +72,96 @@ def normalize_prefix(raw: str | None) -> str:
     return prefix
 
 
-class AuthSeamMiddleware(BaseHTTPMiddleware):
-    """Placeholder for the future single-password login.
+def _normalize_host(raw: str) -> str:
+    """Hostname from a Host header or allowlist entry: lowercased, port
+    and trailing dot stripped, IPv6 brackets removed."""
+    host = raw.strip().lower()
+    if host.startswith("["):
+        host = host[1:].split("]", 1)[0]
+    elif host.count(":") == 1:
+        host = host.split(":", 1)[0]
+    return host.rstrip(".").split("%", 1)[0]
 
-    Today it only marks responses; the CLI refuses non-localhost binds
-    without an explicit insecure override, so nothing is exposed
-    unauthenticated by accident.
+
+def parse_allowed_hosts(raw: str | None) -> list[str]:
+    """Comma-separated allowlist entries (FIBOARD_ALLOWED_HOSTS)."""
+    if not raw:
+        return []
+    return [entry.strip().lower() for entry in raw.split(",") if entry.strip()]
+
+
+def _host_allowed(host: str, allowed: list[str]) -> bool:
+    # Default: localhost names and IP literals. DNS rebinding needs a
+    # domain Host, so IP access (LAN, Tailscale) stays working while a
+    # rebinding site's domain is rejected. A proxied domain must be
+    # allowlisted explicitly.
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    for entry in allowed:
+        if entry.startswith("*."):
+            if host.endswith(entry[1:]) and host != entry[2:]:
+                return True
+        elif _normalize_host(entry) == host:
+            return True
+    return False
+
+
+class HostGuardMiddleware(BaseHTTPMiddleware):
+    """DNS-rebinding / CSRF guard for a no-login local app.
+
+    - The Host header must be localhost, an IP literal, or allowlisted
+      (``--allowed-host`` / ``FIBOARD_ALLOWED_HOSTS``; required when a
+      reverse proxy forwards a domain Host).
+    - API writes (POST /api/v1/reload is the only one today) require
+      the ``X-FiBoard-Request`` header, which cross-site simple
+      requests cannot set, and an Origin, when present, matching Host.
     """
 
+    def __init__(self, app, prefix: str = "", allowed_hosts: list[str] | None = None):  # type: ignore[no-untyped-def]
+        super().__init__(app)
+        self.prefix = prefix
+        self.allowed_hosts = allowed_hosts or []
+
     async def dispatch(self, request: Request, call_next):  # type: ignore[no-untyped-def]
+        host = _normalize_host(request.headers.get("host", ""))
+        if not host or not _host_allowed(host, self.allowed_hosts):
+            return JSONResponse(
+                {
+                    "detail": (
+                        f"Host {host or '(missing)'!r} is not allowed. FiBoard "
+                        "accepts localhost and IP-literal hosts by default; "
+                        "behind a reverse proxy, allowlist the proxied domain "
+                        "with --allowed-host <domain> or "
+                        "FIBOARD_ALLOWED_HOSTS=<domain>."
+                    )
+                },
+                status_code=400,
+            )
+        if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path.startswith(
+            f"{self.prefix}/api/"
+        ):
+            origin = request.headers.get("origin")
+            origin_host = _normalize_host(urlsplit(origin).hostname or "") if origin else None
+            if origin is not None and origin_host != host:
+                return JSONResponse(
+                    {"detail": "Cross-origin API writes are not allowed."},
+                    status_code=403,
+                )
+            if not request.headers.get("x-fiboard-request"):
+                return JSONResponse(
+                    {
+                        "detail": (
+                            "API writes require the X-FiBoard-Request header "
+                            "(CSRF protection)."
+                        )
+                    },
+                    status_code=403,
+                )
         response = await call_next(request)
         response.headers["X-FiBoard-Auth"] = "disabled-local"
         return response
@@ -93,7 +176,11 @@ def is_localhost(host: str) -> bool:
         return False
 
 
-def create_app(service: LedgerService, prefix: str = "") -> FastAPI:
+def create_app(
+    service: LedgerService,
+    prefix: str = "",
+    allowed_hosts: list[str] | None = None,
+) -> FastAPI:
     # With a prefix, the whole app (API, SPA, assets, redirects) lives
     # under it, so an authenticating reverse proxy can mount FiBoard on
     # a sub-path of a shared origin and forward the path unchanged.
@@ -105,7 +192,9 @@ def create_app(service: LedgerService, prefix: str = "") -> FastAPI:
         redoc_url=f"{prefix}/redoc",
         openapi_url=f"{prefix}/openapi.json",
     )
-    app.add_middleware(AuthSeamMiddleware)
+    hosts = parse_allowed_hosts(os.environ.get("FIBOARD_ALLOWED_HOSTS"))
+    hosts.extend(entry.strip().lower() for entry in (allowed_hosts or []) if entry.strip())
+    app.add_middleware(HostGuardMiddleware, prefix=prefix, allowed_hosts=hosts)
 
     @app.get(f"{prefix}/api/v1/status", response_model=StatusModel)
     def status() -> dict:

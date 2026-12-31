@@ -13,7 +13,7 @@ FIXTURES = Path(__file__).parent.parent / "fixtures"
 @pytest.fixture()
 def client():
     service = LedgerService(FIXTURES / "multi.beancount")
-    return TestClient(create_app(service))
+    return TestClient(create_app(service), base_url="http://localhost")
 
 
 def test_status(client):
@@ -209,7 +209,7 @@ def test_root_redirects_to_configured_page(tmp_path):
     ledger = tmp_path / "main.beancount"
     ledger.write_text('option "operating_currency" "USD"\n')
     (tmp_path / "fiboard.toml").write_text('default_page = "journal"\n')
-    client = TestClient(create_app(LedgerService(ledger)))
+    client = TestClient(create_app(LedgerService(ledger)), base_url="http://localhost")
     response = client.get("/", follow_redirects=False)
     assert response.status_code == 307
     assert response.headers["location"] == "/journal"
@@ -249,7 +249,7 @@ def test_index_injects_theme(tmp_path, monkeypatch):
     ledger.write_text('option "operating_currency" "USD"\n')
     (tmp_path / "fiboard.toml").write_text('theme = "terminal"\n')
 
-    client = TestClient(create_app(LedgerService(ledger)))
+    client = TestClient(create_app(LedgerService(ledger)), base_url="http://localhost")
     assert client.get("/api/v1/status").json()["settings"]["theme"] == "terminal"
     html = client.get("/dashboard").text
     assert '<html data-theme="terminal" lang="en">' in html
@@ -259,7 +259,7 @@ def test_index_injects_theme(tmp_path, monkeypatch):
     assert "document.documentElement.dataset.theme=t" in html
 
     # Theme injection composes with --prefix asset rewriting.
-    prefixed = TestClient(create_app(LedgerService(ledger), prefix="/fiboard"))
+    prefixed = TestClient(create_app(LedgerService(ledger), prefix="/fiboard"), base_url="http://localhost")
     html = prefixed.get("/fiboard/dashboard").text
     assert '<html data-theme="terminal" lang="en">' in html
     assert 'src="/fiboard/assets/index-test.js"' in html

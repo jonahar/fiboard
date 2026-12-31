@@ -35,7 +35,12 @@ function qs(params: Record<string, string | number | boolean | undefined>): stri
 export const api = {
   status: () => getJson<Status>(withBase("/api/v1/status")),
   reload: async (): Promise<Status> => {
-    const response = await fetch(withBase("/api/v1/reload"), { method: "POST" });
+    // Custom header: cross-site simple requests cannot set it, which
+    // is the server's CSRF check for API writes.
+    const response = await fetch(withBase("/api/v1/reload"), {
+      method: "POST",
+      headers: { "X-FiBoard-Request": "1" },
+    });
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
     return (await response.json()) as Status;
   },

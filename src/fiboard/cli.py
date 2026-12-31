@@ -50,6 +50,16 @@ def main(argv: list[str] | None = None) -> int:
         "your ledger repo root. PYTHONPATH works too.",
     )
     parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        metavar="HOST",
+        help="Allow this Host header in addition to localhost and IP "
+        "literals (repeatable; '*.example.com' matches subdomains). "
+        "Required behind a reverse proxy that forwards a domain Host. "
+        "FIBOARD_ALLOWED_HOSTS (comma-separated) does the same.",
+    )
+    parser.add_argument(
         "--allow-insecure-remote",
         action="store_true",
         help="Allow binding to a non-localhost interface without authentication. "
@@ -98,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     import uvicorn
 
     uvicorn.run(
-        create_app(service, prefix=prefix), host=args.host, port=args.port, log_level="warning"
+        create_app(service, prefix=prefix, allowed_hosts=args.allowed_host), host=args.host, port=args.port, log_level="warning"
     )
     return 0
 

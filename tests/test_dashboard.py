@@ -268,7 +268,7 @@ def test_invalid_widget_config_is_diagnostic_and_error_card(tmp_path):
     assert len(config.errors) == 1
     assert "Broken" in config.errors[0]
 
-    client = TestClient(create_app(LedgerService(ledger)))
+    client = TestClient(create_app(LedgerService(ledger)), base_url="http://localhost")
     response = client.get(
         "/api/v1/dashboard",
         params={"nw_period": "all", "ie_period": "all", "as_of": "2024-03-31"},
@@ -286,7 +286,7 @@ def test_invalid_widget_config_is_diagnostic_and_error_card(tmp_path):
 def test_dashboard_endpoint_defaults(tmp_path):
     ledger = tmp_path / "main.beancount"
     ledger.write_text((FIXTURES / "dashboard.beancount").read_text())
-    client = TestClient(create_app(LedgerService(ledger)))
+    client = TestClient(create_app(LedgerService(ledger)), base_url="http://localhost")
     body = client.get("/api/v1/dashboard", params={"as_of": "2024-03-31"}).json()
     assert body["nw_period"] == "5y"
     assert body["nw_granularity"] == "monthly"

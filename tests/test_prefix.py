@@ -45,7 +45,7 @@ def static_dir(tmp_path, monkeypatch):
 @pytest.fixture()
 def prefixed_client(static_dir):
     service = LedgerService(FIXTURES / "minimal.beancount")
-    return TestClient(create_app(service, prefix="/fiboard"))
+    return TestClient(create_app(service, prefix="/fiboard"), base_url="http://localhost")
 
 
 def test_normalize_prefix():
@@ -133,7 +133,7 @@ def test_assets_served_under_prefix(prefixed_client):
 
 def test_no_prefix_behavior_unchanged(static_dir):
     service = LedgerService(FIXTURES / "minimal.beancount")
-    client = TestClient(create_app(service))
+    client = TestClient(create_app(service), base_url="http://localhost")
     assert client.get("/api/v1/status").status_code == 200
     response = client.get("/", follow_redirects=False)
     assert response.status_code == 307
