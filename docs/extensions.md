@@ -77,16 +77,24 @@ excluded and flagged incomplete, never silently zeroed).
   negative balance doesn't shrink a slice).
 - `conversion` — `"market"` (default) or `"cost"`; `currency` overrides
   the page currency for this widget.
-- `tags`, `commodities` — optional selection filters.
+- `tags` (written without the leading `#`), `commodities` — optional
+  selection filters.
+- `limit` — row cap for `allocation`/`table`/`top` (`top` defaults to
+  10); it is an error on `series`/`bars`, which would ignore it.
 - `range` (`6m|12m|2y|5y|all`), `granularity`
   (`monthly|yearly`), `measure` (`balance|flow`) — used by
   `series`/`bars` (`measure` only by `series`; `bars` always shows
   flow) and accepted but ignored on other types; range defaults to
   `12m`, granularity to `monthly`.
 
-Invalid widget config (unknown field/type/source, wrong types) is a
-config diagnostic on the Diagnostics page, and that widget renders as
-an error card; other widgets are unaffected.
+Invalid widget config is a config diagnostic on the Diagnostics page,
+and that widget renders as an error card; other widgets are
+unaffected. That includes unknown fields/types/sources, wrong types,
+reversed `account:<n>-<m>` ranges, account patterns that can never
+match (empty components, partial globs like `Ba*`, lowercase roots),
+tags written with a leading `#`, lowercase currency/commodity names,
+empty labels, and fields that would be ignored in combination (such
+as `filter_by` without `filter_group`).
 
 ### Limits (by design)
 

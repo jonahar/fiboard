@@ -33,6 +33,16 @@ _GROUP_SOURCE_RE = re.compile(
     r"|account:[1-9][0-9]*(-[1-9][0-9]*)?)$"
 )
 
+# Account patterns: colon-separated components, each a Beancount account
+# component or a whole-component `*` glob (a trailing `*` matches the
+# rest of the subtree). Partial globs like "Ba*" never match anything.
+_ACCOUNT_ROOT_RE = re.compile(r"^[A-Z][A-Za-z0-9-]*$")
+_ACCOUNT_COMPONENT_RE = re.compile(r"^[A-Z0-9][A-Za-z0-9-]*$")
+# Beancount commodity/currency names are uppercase (USD, ACME, BRK.B).
+_COMMODITY_RE = re.compile(r"^[A-Z][A-Z0-9'._-]*$")
+# Tag names as stored on transactions: no leading '#', no whitespace.
+_TAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\-_/.]*$")
+
 _WIDGET_FIELDS = {
     "type",
     "title",
@@ -128,6 +138,36 @@ def _str_list(value: Any) -> list[str] | None:
     return None
 
 
+def _account_pattern_problem(pattern: str) -> str | None:
+    parts = pattern.split(":")
+    for index, part in enumerate(parts):
+        if part == "*":
+            continue
+        valid = (
+            _ACCOUNT_ROOT_RE.match(part)
+            if index == 0
+            else _ACCOUNT_COMPONENT_RE.match(part)
+        )
+        if not valid:
+            return (
+                f"invalid account pattern {pattern!r}: components must be "
+                "account names or a whole-component '*'"
+            )
+    return None
+
+
+def _source_problems(field_name: str, sources: list[str]) -> list[str]:
+    problems = []
+    for source in sources:
+        if not _GROUP_SOURCE_RE.match(source):
+            problems.append(f"unknown {field_name} source {source!r}")
+        elif source.startswith("account:") and "-" in source:
+            start, end = source.removeprefix("account:").split("-")
+            if int(end) < int(start):
+                problems.append(f"{field_name} range {source!r} ends before it starts")
+    return problems
+
+
 def _parse_widget(raw: Any, index: int, errors: list[str]) -> WidgetConfig:
     """Validate one [[dashboard.widgets]] entry; never raises."""
     where = f"dashboard widget #{index + 1}"
@@ -137,7 +177,7 @@ def _parse_widget(raw: Any, index: int, errors: list[str]) -> WidgetConfig:
         return WidgetConfig(type="allocation", title=f"Widget {index + 1}", error=message)
 
     title = raw.get("title")
-    if not isinstance(title, str) or not title:
+    if not isinstance(title, str) or not title.strip():
         title = f"Widget {index + 1}"
     where = f"dashboard widget {title!r}"
     widget = WidgetConfig(type=str(raw.get("type", "")), title=title)
@@ -145,7 +185,9 @@ def _parse_widget(raw: Any, index: int, errors: list[str]) -> WidgetConfig:
 
     for key in sorted(set(raw) - _WIDGET_FIELDS):
         problems.append(f"unknown field {key!r}")
-    if "title" in raw and (not isinstance(raw["title"], str) or not raw["title"]):
+    if "title" in raw and (
+        not isinstance(raw["title"], str) or not raw["title"].strip()
+    ):
         problems.append("title must be a non-empty string")
     if widget.type not in WIDGET_TYPES:
         problems.append(f"type must be one of {', '.join(WIDGET_TYPES)}; got {widget.type!r}")
@@ -155,31 +197,24 @@ def _parse_widget(raw: Any, index: int, errors: list[str]) -> WidgetConfig:
         if not accounts:
             problems.append("accounts must be a non-empty list of account patterns")
         else:
+            for pattern in accounts:
+                problem = _account_pattern_problem(pattern)
+                if problem:
+                    problems.append(problem)
             widget.accounts = accounts
-    if "group_by" in raw:
-        group_by = raw["group_by"]
-        sources = [group_by] if isinstance(group_by, str) else _str_list(group_by)
-        if not sources:
-            problems.append("group_by must be a source string or a list of sources")
-        else:
-            for source in sources:
-                if not _GROUP_SOURCE_RE.match(source):
-                    problems.append(f"unknown group_by source {source!r}")
-                elif source.startswith("account:") and "-" in source:
-                    start, end = source.removeprefix("account:").split("-")
-                    if int(end) < int(start):
-                        problems.append(f"group_by range {source!r} ends before it starts")
-            widget.group_by = sources
-    if "filter_by" in raw:
-        filter_by = raw["filter_by"]
-        sources = [filter_by] if isinstance(filter_by, str) else _str_list(filter_by)
-        if not sources:
-            problems.append("filter_by must be a source string or a list of sources")
-        else:
-            for source in sources:
-                if not _GROUP_SOURCE_RE.match(source):
-                    problems.append(f"unknown filter_by source {source!r}")
-            widget.filter_by = sources
+    for field_name in ("group_by", "filter_by"):
+        if field_name in raw:
+            raw_sources = raw[field_name]
+            sources = (
+                [raw_sources] if isinstance(raw_sources, str) else _str_list(raw_sources)
+            )
+            if not sources:
+                problems.append(
+                    f"{field_name} must be a source string or a list of sources"
+                )
+            else:
+                problems.extend(_source_problems(field_name, sources))
+                setattr(widget, field_name, sources)
     if "groups" in raw:
         groups_raw = raw["groups"]
         if not isinstance(groups_raw, list) or not groups_raw:
@@ -191,21 +226,28 @@ def _parse_widget(raw: Any, index: int, errors: list[str]) -> WidgetConfig:
                     continue
                 label = entry.get("label")
                 patterns = _str_list(entry.get("accounts"))
-                if not isinstance(label, str) or not label or not patterns:
+                if not isinstance(label, str) or not label.strip() or not patterns:
                     problems.append("each group needs a label and a non-empty accounts list")
                     continue
+                for pattern in patterns:
+                    problem = _account_pattern_problem(pattern)
+                    if problem:
+                        problems.append(problem)
                 widget.groups.append(WidgetGroup(label=label, accounts=patterns))
     if "default_label" in raw:
-        if not isinstance(raw["default_label"], str) or not raw["default_label"]:
+        if not isinstance(raw["default_label"], str) or not raw["default_label"].strip():
             problems.append("default_label must be a non-empty string")
         else:
             widget.default_label = raw["default_label"]
     if "labels" in raw:
         labels = raw["labels"]
         if not isinstance(labels, dict) or not all(
-            isinstance(k, str) and isinstance(v, str) for k, v in labels.items()
+            isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip()
+            for k, v in labels.items()
         ):
-            problems.append("labels must be a table mapping strings to strings")
+            problems.append(
+                "labels must be a table mapping non-empty strings to non-empty strings"
+            )
         else:
             widget.labels = dict(labels)
     for field_name, allowed in (
@@ -222,25 +264,65 @@ def _parse_widget(raw: Any, index: int, errors: list[str]) -> WidgetConfig:
                 )
             else:
                 setattr(widget, field_name, raw[field_name])
-    for field_name in ("currency", "filter_group"):
-        if field_name in raw:
-            if not isinstance(raw[field_name], str) or not raw[field_name]:
-                problems.append(f"{field_name} must be a non-empty string")
-            else:
-                setattr(widget, field_name, raw[field_name])
+    if "filter_group" in raw:
+        if not isinstance(raw["filter_group"], str) or not raw["filter_group"].strip():
+            problems.append("filter_group must be a non-empty string")
+        else:
+            widget.filter_group = raw["filter_group"]
+    if "currency" in raw:
+        currency = raw["currency"]
+        if not isinstance(currency, str) or not _COMMODITY_RE.match(currency):
+            problems.append(
+                f"currency must be an uppercase commodity name like 'USD'; "
+                f"got {currency!r}"
+            )
+        else:
+            widget.currency = currency
     if "limit" in raw:
         limit = raw["limit"]
         if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
             problems.append("limit must be a positive integer")
+        elif widget.type in ("series", "bars"):
+            # Row widgets (allocation/table/top) apply limit; series and
+            # bars would silently ignore it.
+            problems.append(f"limit does not apply to {widget.type} widgets")
         else:
             widget.limit = limit
-    for field_name in ("tags", "commodities"):
-        if field_name in raw:
-            values = _str_list(raw[field_name])
-            if values is None:
-                problems.append(f"{field_name} must be a list of strings")
-            else:
-                setattr(widget, field_name, values)
+    if "tags" in raw:
+        tags = _str_list(raw["tags"])
+        if tags is None:
+            problems.append("tags must be a list of strings")
+        else:
+            for tag in tags:
+                if not _TAG_RE.match(tag):
+                    problems.append(
+                        f"invalid tag {tag!r}: write tags without the leading '#'"
+                    )
+            widget.tags = tags
+    if "commodities" in raw:
+        commodities = _str_list(raw["commodities"])
+        if commodities is None:
+            problems.append("commodities must be a list of strings")
+        else:
+            for commodity in commodities:
+                if not _COMMODITY_RE.match(commodity):
+                    problems.append(
+                        f"invalid commodity {commodity!r}: commodity names "
+                        "are uppercase, like 'USD'"
+                    )
+            widget.commodities = commodities
+    # Fields that would otherwise be silently ignored in combination.
+    # (range/granularity/measure on other types are documented as
+    # accepted-but-ignored, so they are deliberately not errors.)
+    if "filter_by" in raw and "filter_group" not in raw:
+        problems.append("filter_by requires filter_group")
+    if widget.groups and widget.labels and not widget.filter_by:
+        # With explicit groups, labels only rename filter_by values;
+        # without filter_by they would never apply.
+        problems.append(
+            "labels has no effect with groups unless filter_by is set; "
+            "group labels are already display labels"
+        )
     if widget.type == "top" and widget.limit is None:
         widget.limit = 10
 

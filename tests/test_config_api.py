@@ -86,6 +86,116 @@ def test_config_invalid_is_diagnostic(tmp_path):
     assert result.settings.default_page == "dashboard"
 
 
+def _widget_result(tmp_path, widget_toml):
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text('option "operating_currency" "USD"\n')
+    (tmp_path / "fiboard.toml").write_text(
+        "[[dashboard.widgets]]\n" + widget_toml
+    )
+    result = load_config(ledger)
+    (widget,) = result.widgets
+    return result, widget
+
+
+@pytest.mark.parametrize(
+    "widget_toml, fragment",
+    [
+        # Reversed source range, in filter_by as well as group_by.
+        (
+            'type = "table"\ntitle = "T"\nfilter_by = "account:5-2"\n'
+            'filter_group = "Cash"\n',
+            "filter_by range 'account:5-2' ends before it starts",
+        ),
+        (
+            'type = "table"\ntitle = "T"\ngroup_by = "account:5-2"\n',
+            "group_by range 'account:5-2' ends before it starts",
+        ),
+        # Tags are written without '#'; with it they never match.
+        (
+            'type = "table"\ntitle = "T"\ntags = ["#groceries"]\n',
+            "invalid tag '#groceries'",
+        ),
+        # Account patterns that can never match.
+        (
+            'type = "table"\ntitle = "T"\naccounts = ["Assets::Bank"]\n',
+            "invalid account pattern 'Assets::Bank'",
+        ),
+        (
+            'type = "table"\ntitle = "T"\naccounts = ["Assets:Ba*"]\n',
+            "invalid account pattern 'Assets:Ba*'",
+        ),
+        (
+            'type = "table"\ntitle = "T"\naccounts = ["assets"]\n',
+            "invalid account pattern 'assets'",
+        ),
+        (
+            'type = "allocation"\ntitle = "T"\n'
+            'groups = [{label = "Bank", accounts = ["Assets::Bank"]}]\n',
+            "invalid account pattern 'Assets::Bank'",
+        ),
+        # Commodity names are uppercase.
+        (
+            'type = "table"\ntitle = "T"\ncurrency = "usd"\n',
+            "currency must be an uppercase commodity name",
+        ),
+        (
+            'type = "table"\ntitle = "T"\ncommodities = ["usd"]\n',
+            "invalid commodity 'usd'",
+        ),
+        # Empty display labels.
+        (
+            'type = "table"\ntitle = "T"\nlabels = {Cash = ""}\n',
+            "labels must be a table mapping non-empty strings",
+        ),
+        (
+            'type = "table"\ntitle = "T"\nlabels = {"" = "Cash"}\n',
+            "labels must be a table mapping non-empty strings",
+        ),
+        # limit is ignored by series/bars.
+        (
+            'type = "series"\ntitle = "T"\nlimit = 1\n',
+            "limit does not apply to series widgets",
+        ),
+        (
+            'type = "bars"\ntitle = "T"\nlimit = 1\n',
+            "limit does not apply to bars widgets",
+        ),
+        # filter_by without filter_group does nothing.
+        (
+            'type = "table"\ntitle = "T"\nfilter_by = "tag"\n',
+            "filter_by requires filter_group",
+        ),
+    ],
+)
+def test_invalid_widget_config_is_error_card(tmp_path, widget_toml, fragment):
+    result, widget = _widget_result(tmp_path, widget_toml)
+    assert widget.error is not None
+    assert fragment in widget.error
+    assert result.errors == [widget.error]
+
+
+@pytest.mark.parametrize(
+    "widget_toml",
+    [
+        'type = "table"\ntitle = "T"\naccounts = ["Assets", "Assets:*:Checking", "*"]\n',
+        'type = "table"\ntitle = "T"\ntags = ["groceries", "weekly-shop"]\n',
+        'type = "table"\ntitle = "T"\ncurrency = "USD"\ncommodities = ["BRK.B"]\n',
+        'type = "table"\ntitle = "T"\nlimit = 5\n',
+        'type = "top"\ntitle = "T"\nlimit = 5\n',
+        'type = "allocation"\ntitle = "T"\nlimit = 5\n',
+        # range/granularity/measure on other types are documented as
+        # accepted but ignored, so they stay valid.
+        'type = "allocation"\ntitle = "T"\nrange = "6m"\nmeasure = "flow"\n',
+        'type = "bars"\ntitle = "T"\nrange = "all"\ngranularity = "yearly"\n',
+        'type = "table"\ntitle = "T"\nfilter_by = "account:2-3"\nfilter_group = "Bank:Checking"\n',
+    ],
+)
+def test_valid_widget_config_stays_clean(tmp_path, widget_toml):
+    result, widget = _widget_result(tmp_path, widget_toml)
+    assert widget.error is None
+    assert result.errors == []
+
+
 def test_root_redirects_to_default_page(client):
     response = client.get("/", follow_redirects=False)
     assert response.status_code == 307

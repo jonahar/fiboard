@@ -45,7 +45,7 @@ filter_group = "Cash"
 wins. Widgets also accept explicit `groups` (`[{label, accounts}]`;
 unmatched postings go to `default_label`, which defaults to `"Other"`),
 `labels` (rename raw values), `value = "absolute"`,
-`conversion = "cost"`, a `currency` override, `limit` (for `top`),
+`conversion = "cost"`, a `currency` override, `limit` (row cap for `allocation`/`table`/`top`),
 `tags`/`commodities` filters, and `range`/`granularity`/`measure`.
 The last three only affect `series`/`bars` (`measure` only `series`;
 `bars` always shows flow) and are ignored on other widget types. A widget with invalid config renders as an error card
