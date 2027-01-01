@@ -425,12 +425,12 @@ def create_app(
 
     app.api_route(
         f"{prefix}/api",
-        methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         include_in_schema=False,
     )(api_root)
     app.api_route(
         f"{prefix}/api/{{path:path}}",
-        methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         include_in_schema=False,
     )(api_not_found)
 

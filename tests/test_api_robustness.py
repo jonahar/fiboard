@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+import fiboard.app as app_module
 from fiboard.app import create_app
 from fiboard.service import LedgerService
 
@@ -12,13 +13,25 @@ FIXTURES = Path(__file__).parent.parent / "fixtures"
 
 
 @pytest.fixture()
-def client():
+def static_dir(tmp_path, monkeypatch):
+    # CI runs pytest before the frontend is built, so the real static
+    # bundle may not exist; provide a minimal one.
+    (tmp_path / "index.html").write_text(
+        "<!doctype html><html><head><title>FiBoard</title></head>"
+        "<body><div id=\"root\"></div></body></html>"
+    )
+    monkeypatch.setattr(app_module, "STATIC_DIR", tmp_path)
+    return tmp_path
+
+
+@pytest.fixture()
+def client(static_dir):
     service = LedgerService(FIXTURES / "minimal.beancount")
     return TestClient(create_app(service), base_url="http://localhost")
 
 
 @pytest.fixture()
-def prefixed_client():
+def prefixed_client(static_dir):
     service = LedgerService(FIXTURES / "minimal.beancount")
     return TestClient(
         create_app(service, prefix="/fiboard"), base_url="http://localhost"
@@ -191,3 +204,12 @@ def test_openapi_reflects_currency_pattern(client):
     params = spec["paths"]["/api/v1/reports/balance-sheet"]["get"]["parameters"]
     currency = next(p for p in params if p["name"] == "currency")
     assert "pattern" in str(currency["schema"])
+
+
+def test_head_api_paths_are_json_not_spa(client):
+    # FastAPI GET routes do not answer HEAD (405, pre-existing);
+    # unknown API paths must still be JSON, never the SPA.
+    assert client.head("/api/v1/status").status_code == 405
+    response = client.head("/api/v1/nope")
+    assert response.status_code == 405
+    assert response.headers["content-type"].startswith("application/json")
