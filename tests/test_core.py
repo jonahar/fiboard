@@ -853,6 +853,75 @@ option "operating_currency" "EUR"
     assert snapshot.diagnostics() == []
 
 
+def test_costless_iso_currency_cash_does_not_warn(tmp_path):
+    # EUR/CHF are not operating currencies here, but they are ISO 4217
+    # currencies: a cost-less balance is plain cash (or margin debt),
+    # not a position with an unknown cost basis.
+    snapshot = _snapshot(
+        tmp_path,
+        """\
+option "operating_currency" "USD"
+2024-01-01 open Assets:Euro EUR
+2024-01-01 open Liabilities:Margin CHF
+2024-01-01 open Equity:Opening USD
+2024-01-02 * "Opening"
+  Assets:Euro 50 EUR @ 1.1 USD
+  Liabilities:Margin -20 CHF @ 1.15 USD
+  Equity:Opening -32 USD
+2024-01-31 price EUR 1.1 USD
+2024-01-31 price CHF 1.15 USD
+""",
+    )
+    assert snapshot.diagnostics() == []
+    cost = balance_sheet(
+        snapshot, as_of=date(2024, 1, 31), mode="cost", currency="USD",
+        show_zero=False, show_closed=False,
+    )
+    assert cost["warnings"] == []
+    assert Decimal(cost["totals"]["assets"]) == Decimal("55")
+    assert Decimal(cost["totals"]["liabilities"]) == Decimal("23")
+
+
+def test_costless_commodity_metadata_overrides_iso(tmp_path):
+    # COP is an ISO code but declared a security (the stock), so it
+    # warns; USDT and HRK are not current ISO codes but declared
+    # currencies, so they do not; XAU is an ISO code for gold, a
+    # commodity, so it warns. A security declaration beats a
+    # conflicting currency one (TRY).
+    snapshot = _snapshot(
+        tmp_path,
+        """\
+option "operating_currency" "USD"
+2024-01-01 commodity COP
+  type: "security"
+2024-01-01 commodity USDT
+  type: "currency"
+2024-01-01 commodity HRK
+  asset-class: "cash"
+2024-01-01 commodity TRY
+  type: "currency"
+  asset-class: "stock"
+2024-01-01 open Assets:Broker
+2024-01-01 open Assets:Cash USD
+2024-01-01 open Equity:Opening USD
+2024-01-02 * "Opening"
+  Assets:Broker 10 COP @ 5 USD
+  Assets:Broker 100 USDT @ 1 USD
+  Assets:Broker 70 HRK @ 0.15 USD
+  Assets:Broker 2 XAU @ 2000 USD
+  Assets:Broker 30 TRY @ 0.03 USD
+  Equity:Opening -4161.4 USD
+2024-01-31 price COP 5 USD
+2024-01-31 price USDT 1 USD
+2024-01-31 price HRK 0.15 USD
+2024-01-31 price XAU 2000 USD
+2024-01-31 price TRY 0.03 USD
+""",
+    )
+    messages = [d.message for d in snapshot.diagnostics()]
+    assert [m.split(" ")[1] for m in messages] == ["COP", "TRY", "XAU"]
+
+
 def test_costless_position_closed_or_netted(tmp_path):
     closed = _snapshot(
         tmp_path,

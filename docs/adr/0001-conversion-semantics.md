@@ -44,8 +44,14 @@ cost.
   commodity. There is no single total; totals are per-commodity.
 - **cost** — a position is valued at `units × cost` in the cost currency,
   then converted to the target currency at the valuation date. Positions
-  without cost in an operating currency (plain cash holdings) are valued
-  at face amount and converted. A cost-less position in any other
+  without cost in a face-value currency (plain cash holdings) are valued
+  at face amount and converted. Face-value currencies are the operating
+  currencies, every ISO 4217 currency (except the precious metals,
+  bond-market units, and the XTS/XXX codes), and any commodity declared
+  a currency via `type`/`asset-class` metadata on its commodity
+  directive (`currency`/`cash`); a commodity declared a security that
+  way (`security`/`stock`/`equity`) is never face-value, even if its
+  code is an ISO currency code. A cost-less position in any other
   commodity (e.g. gifted shares booked without a `{cost}`) is valued at
   market value in cost/book figures too — an explicit assumption, not a
   silent one: Diagnostics warns per account and commodity, and cost-mode

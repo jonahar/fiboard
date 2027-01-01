@@ -168,6 +168,35 @@ class PriceBook:
         return result
 
 
+# ISO 4217 alphabetic codes (list one, published 2026-09-17) whose
+# cost-less balances are plain cash at face value in cost mode — a
+# currency balance is money itself, so converting it at the FX rate is
+# not a cost-basis assumption. Excluded: the precious metals (XAG, XAU,
+# XPD, XPT — commodities with a meaningful cost basis), the bond-market
+# units (XBA–XBD), the testing code XTS, and XXX ("no currency").
+# Withdrawn codes (e.g. HRK) are not listed; a ledger still holding one
+# declares it a currency via commodity metadata (see
+# Snapshot.face_value_currencies).
+ISO_4217_CURRENCIES = frozenset(
+    [
+        "AED", "AFN", "ALL", "AMD", "AOA", "ARS", "AUD", "AWG", "AZN", "BAM", "BBD", "BDT",
+        "BHD", "BIF", "BMD", "BND", "BOB", "BOV", "BRL", "BSD", "BTN", "BWP", "BYN", "BZD",
+        "CAD", "CDF", "CHE", "CHF", "CHW", "CLF", "CLP", "CNY", "COP", "COU", "CRC", "CUP",
+        "CVE", "CZK", "DJF", "DKK", "DOP", "DZD", "EGP", "ERN", "ETB", "EUR", "FJD", "FKP",
+        "GBP", "GEL", "GHS", "GIP", "GMD", "GNF", "GTQ", "GYD", "HKD", "HNL", "HTG", "HUF",
+        "IDR", "ILS", "INR", "IQD", "IRR", "ISK", "JMD", "JOD", "JPY", "KES", "KGS", "KHR",
+        "KMF", "KPW", "KRW", "KWD", "KYD", "KZT", "LAK", "LBP", "LKR", "LRD", "LSL", "LYD",
+        "MAD", "MDL", "MGA", "MKD", "MMK", "MNT", "MOP", "MRU", "MUR", "MVR", "MWK", "MXN",
+        "MXV", "MYR", "MZN", "NAD", "NGN", "NIO", "NOK", "NPR", "NZD", "OMR", "PAB", "PEN",
+        "PGK", "PHP", "PKR", "PLN", "PYG", "QAR", "RON", "RSD", "RUB", "RWF", "SAR", "SBD",
+        "SCR", "SDG", "SEK", "SGD", "SHP", "SLE", "SOS", "SRD", "SSP", "STN", "SVC", "SYP",
+        "SZL", "THB", "TJS", "TMT", "TND", "TOP", "TRY", "TTD", "TWD", "TZS", "UAH", "UGX",
+        "USD", "USN", "UYI", "UYU", "UYW", "UZS", "VED", "VES", "VND", "VUV", "WST", "XAD",
+        "XAF", "XCD", "XCG", "XDR", "XOF", "XPF", "XSU", "XUA", "YER", "ZAR", "ZMW", "ZWG",
+    ]
+)
+
+
 def missing_cost_basis_message(
     units: Decimal, commodity: str, account: str | None
 ) -> str:
@@ -212,16 +241,16 @@ class Converter:
         mode: str,
         target: str,
         on: date,
-        operating_currencies: Collection[str] = (),
+        face_value_currencies: Collection[str] = (),
     ) -> None:
         self.prices = prices
         self.mode = mode  # "market" | "cost" | "units"
         self.target = target
         self.on = on
-        # Cash in an operating currency is face value in cost mode;
+        # Cash in a face-value currency is face value in cost mode;
         # a cost-less position in anything else is valued at market
         # by assumption, which the warning below makes visible.
-        self.operating_currencies = frozenset(operating_currencies)
+        self.face_value_currencies = frozenset(face_value_currencies)
         # Keyed by (kind, commodity, target, account): missing-price
         # warnings are per account (the ADR requires naming it), while
         # cross/inverse info carries no account and dedups per pair.
@@ -298,7 +327,7 @@ class Converter:
             self.mode == "cost"
             and position.cost_number is None
             and position.units != 0
-            and position.commodity not in self.operating_currencies
+            and position.commodity not in self.face_value_currencies
         ):
             self._warn(
                 ConversionWarning(
@@ -426,10 +455,31 @@ class Snapshot:
 
     @property
     def face_value_currencies(self) -> frozenset[str]:
-        """Currencies whose cost-less balances are plain cash at face
-        value in cost mode: the operating currencies, or the default
-        currency when none are declared."""
-        return frozenset(self.operating_currencies or [self.default_currency])
+        """Commodities whose cost-less balances are plain cash at face
+        value in cost mode, so they never raise the missing-cost-basis
+        warning: the operating currencies (or the default currency
+        when none are declared), every ISO 4217 currency, and any
+        commodity the ledger declares a currency via ``type`` /
+        ``asset-class`` metadata on its commodity directive — minus
+        any commodity declared a security that way, which wins over
+        the ISO list (a COP stock is not the Colombian peso) and
+        over a conflicting currency declaration. Neither key is a
+        Beancount standard; both are widespread conventions, with
+        ``currency``/``cash`` and ``security``/``stock``/``equity``
+        as the recognized values."""
+        face = set(self.operating_currencies or [self.default_currency])
+        face |= ISO_4217_CURRENCIES
+        for commodity, meta in self.commodity_meta.items():
+            declared = {
+                str(meta[key]).strip().lower()
+                for key in ("type", "asset-class", "asset_class")
+                if isinstance(meta.get(key), str)
+            }
+            if declared & {"security", "stock", "equity"}:
+                face.discard(commodity)
+            elif declared & {"currency", "cash"}:
+                face.add(commodity)
+        return frozenset(face)
 
     def diagnostics(self) -> list[Diagnostic]:
         result: list[Diagnostic] = []
@@ -469,7 +519,7 @@ class Snapshot:
     def _missing_cost_basis_diagnostics(self) -> list[Diagnostic]:
         """Warn per account+commodity with a net cost-less balance in a
         balance account (assets/liabilities roots), for commodities
-        that are not operating currencies. Cost/book values keep
+        that are not face-value currencies. Cost/book values keep
         assuming market value — the warning only makes that visible.
         Evaluated over the whole loaded snapshot, like the load
         diagnostics above; lot matching is the reports' own, so a
@@ -1040,7 +1090,7 @@ def balance_sheet(
     show_closed: bool,
 ) -> dict[str, Any]:
     converter = Converter(snapshot.prices, mode, currency, as_of,
-        operating_currencies=snapshot.face_value_currencies)
+        face_value_currencies=snapshot.face_value_currencies)
     account_roots = snapshot.roots
     roots = (account_roots.assets, account_roots.liabilities, account_roots.equity)
     by_account = aggregate_positions(
@@ -1114,7 +1164,7 @@ def income_statement(
     tag: str | None = None,
 ) -> dict[str, Any]:
     converter = Converter(snapshot.prices, mode, currency, date_to,
-        operating_currencies=snapshot.face_value_currencies)
+        face_value_currencies=snapshot.face_value_currencies)
     account_roots = snapshot.roots
     roots = (account_roots.income, account_roots.expenses)
     # Same semantics as the journal tag filter: exact match, a leading
@@ -1200,9 +1250,9 @@ def holdings(snapshot: Snapshot, *, as_of: date, currency: str) -> dict[str, Any
     holdings. Unvaluable rows carry nulls plus a conversion warning —
     never a silently absorbed zero."""
     cost_converter = Converter(snapshot.prices, "cost", currency, as_of,
-        operating_currencies=snapshot.face_value_currencies)
+        face_value_currencies=snapshot.face_value_currencies)
     market_converter = Converter(snapshot.prices, "market", currency, as_of,
-        operating_currencies=snapshot.face_value_currencies)
+        face_value_currencies=snapshot.face_value_currencies)
     by_account = aggregate_positions(
         snapshot.transactions, date_to=as_of, roots=(snapshot.roots.assets,),
         balance_roots=snapshot.roots.balance,
