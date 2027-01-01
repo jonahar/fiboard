@@ -40,10 +40,11 @@ modifies it.
   two-layer donuts for the selected period: categories in the inner
   ring, their sub-accounts in the outer ring, with hover tooltips naming
   every slice. Every total drills down into the journal.
-- **Holdings** — cost basis, market value, and unrealized gain per
-  position, sortable by any column.
-- **Commodities** — metadata, held units, latest prices, and a
-  price-history chart per commodity.
+- **Holdings** — your portfolio as of any date: cost basis, market
+  value, and unrealized gain per position, sortable by any column.
+- **Commodities** — a reference catalog of every commodity in the
+  ledger: metadata, latest prices, and a price-history chart per
+  commodity.
 - **Journal explorer** — filtering by account and tag, with the filters
   in the URL so views are linkable.
 - **Conversion you can see** — market / cost / units mode and target

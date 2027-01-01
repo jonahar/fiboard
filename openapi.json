@@ -941,17 +941,6 @@
             "type": "object",
             "title": "Meta"
           },
-          "held_units": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Held Units"
-          },
           "latest_prices": {
             "items": {
               "$ref": "#/components/schemas/LatestPriceModel"
@@ -989,13 +978,6 @@
             "type": "string",
             "title": "Snapshot Id"
           },
-          "positions": {
-            "items": {
-              "$ref": "#/components/schemas/CommodityPositionModel"
-            },
-            "type": "array",
-            "title": "Positions"
-          },
           "price_history": {
             "items": {
               "$ref": "#/components/schemas/PriceHistoryModel"
@@ -1008,13 +990,11 @@
         "required": [
           "commodity",
           "meta",
-          "held_units",
           "latest_prices",
           "price_count",
           "first_price_date",
           "last_price_date",
           "snapshot_id",
-          "positions",
           "price_history"
         ],
         "title": "CommodityDetailModel"
@@ -1029,17 +1009,6 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Meta"
-          },
-          "held_units": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Held Units"
           },
           "latest_prices": {
             "items": {
@@ -1079,55 +1048,12 @@
         "required": [
           "commodity",
           "meta",
-          "held_units",
           "latest_prices",
           "price_count",
           "first_price_date",
           "last_price_date"
         ],
         "title": "CommodityModel"
-      },
-      "CommodityPositionModel": {
-        "properties": {
-          "account": {
-            "type": "string",
-            "title": "Account"
-          },
-          "units": {
-            "type": "string",
-            "title": "Units"
-          },
-          "cost_currency": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cost Currency"
-          },
-          "average_cost": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Average Cost"
-          }
-        },
-        "type": "object",
-        "required": [
-          "account",
-          "units",
-          "cost_currency",
-          "average_cost"
-        ],
-        "title": "CommodityPositionModel"
       },
       "CostModel": {
         "properties": {

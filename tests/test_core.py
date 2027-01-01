@@ -771,7 +771,7 @@ def test_custom_account_roots_reports(tmp_path):
     acme = next(
         c for c in commodities(snapshot)["commodities"] if c["commodity"] == "ACME"
     )
-    assert Decimal(acme["held_units"]) == Decimal("10")
+    assert "held_units" not in acme  # catalog only, no positions
 
 
 def _snapshot(tmp_path, body, name="main.beancount"):

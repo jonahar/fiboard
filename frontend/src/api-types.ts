@@ -275,8 +275,6 @@ export interface components {
             meta: {
                 [key: string]: unknown;
             };
-            /** Held Units */
-            held_units: string | null;
             /** Latest Prices */
             latest_prices: components["schemas"]["LatestPriceModel"][];
             /** Price Count */
@@ -287,8 +285,6 @@ export interface components {
             last_price_date: string | null;
             /** Snapshot Id */
             snapshot_id: string;
-            /** Positions */
-            positions: components["schemas"]["CommodityPositionModel"][];
             /** Price History */
             price_history: components["schemas"]["PriceHistoryModel"][];
         };
@@ -300,8 +296,6 @@ export interface components {
             meta: {
                 [key: string]: unknown;
             };
-            /** Held Units */
-            held_units: string | null;
             /** Latest Prices */
             latest_prices: components["schemas"]["LatestPriceModel"][];
             /** Price Count */
@@ -310,17 +304,6 @@ export interface components {
             first_price_date: string | null;
             /** Last Price Date */
             last_price_date: string | null;
-        };
-        /** CommodityPositionModel */
-        CommodityPositionModel: {
-            /** Account */
-            account: string;
-            /** Units */
-            units: string;
-            /** Cost Currency */
-            cost_currency: string | null;
-            /** Average Cost */
-            average_cost: string | null;
         };
         /** CostModel */
         CostModel: {

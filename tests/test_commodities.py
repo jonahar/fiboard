@@ -26,7 +26,8 @@ def test_list_covers_directives_prices_and_postings(snapshot):
 
     acme = by_name["ACME"]
     assert acme["meta"] == {"name": "Acme Corporation", "category": "Equities"}
-    assert Decimal(acme["held_units"]) == Decimal(15)  # 10 + 5 across brokers
+    # Reference catalog only: no position data (that is Holdings).
+    assert "held_units" not in acme
     assert acme["price_count"] == 5
     assert acme["first_price_date"] == "2024-01-31"
     assert acme["last_price_date"] == "2024-03-31"
@@ -35,13 +36,11 @@ def test_list_covers_directives_prices_and_postings(snapshot):
     assert latest["USD"]["date"] == "2024-03-31"
     assert Decimal(latest["EUR"]["amount"]) == Decimal(120)
 
-    # Cash held in checking: 10000 - 1000 - 600.
-    assert Decimal(by_name["USD"]["held_units"]) == Decimal(8400)
+    # Posting-only commodity still listed (discoverable in the catalog).
     assert by_name["USD"]["latest_prices"] == []
 
     # Declared but never used or priced.
     unused = by_name["UNUSED"]
-    assert unused["held_units"] is None
     assert unused["price_count"] == 0
     assert unused["first_price_date"] is None
     assert unused["last_price_date"] is None
@@ -74,11 +73,9 @@ def test_detail_history_grouped_and_ordered(snapshot):
         Decimal(111),
         Decimal(120),
     ]
-    positions = {p["account"]: p for p in detail["positions"]}
-    assert Decimal(positions["Assets:Broker:Main"]["units"]) == Decimal(10)
-    assert positions["Assets:Broker:Main"]["cost_currency"] == "USD"
-    assert Decimal(positions["Assets:Broker:Main"]["average_cost"]) == Decimal(100)
-    assert Decimal(positions["Assets:Broker:Second"]["units"]) == Decimal(5)
+    assert "positions" not in detail
+    assert "held_units" not in detail
+    assert detail["meta"] == {"name": "Acme Corporation", "category": "Equities"}
 
 
 def test_detail_unknown_commodity(snapshot):
@@ -96,6 +93,9 @@ def test_api_endpoints_and_404():
     assert detail.status_code == 200
     assert detail.json()["commodity"] == "ACME"
     assert detail.json()["price_history"]
+    assert "held_units" not in detail.json()
+    assert "positions" not in detail.json()
+    assert all("held_units" not in row for row in listing.json()["commodities"])
 
     assert client.get("/api/v1/commodities/NOPE").status_code == 404
 

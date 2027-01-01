@@ -1327,11 +1327,6 @@ def holdings(snapshot: Snapshot, *, as_of: date, currency: str) -> dict[str, Any
 # Commodities and prices
 # ---------------------------------------------------------------------------
 
-# "Held" means balance-sheet positions: the assets plus liabilities
-# roots (a liability in a commodity is a negative holding). Equity /
-# income / expenses postings are offsets and flows, not holdings.
-
-
 def _commodity_names(snapshot: Snapshot) -> set[str]:
     names: set[str] = set()
     for entry in snapshot.entries:
@@ -1365,70 +1360,18 @@ def _price_series(
     return dict(sorted(series.items()))
 
 
-def _held_positions(
-    snapshot: Snapshot,
-    commodity: str,
-    by_account: dict[str, dict[PositionKey, Decimal]] | None = None,
-) -> list[dict[str, Any]]:
-    if by_account is None:
-        by_account = aggregate_positions(
-            snapshot.transactions, roots=snapshot.roots.balance,
-            balance_roots=snapshot.roots.balance,
-        )
-    groups: dict[tuple[str, str | None], list[Position]] = defaultdict(list)
-    for account, positions in by_account.items():
-        for (name, cost_number, cost_currency), units in positions.items():
-            if name != commodity or units == 0:
-                continue
-            groups[(account, cost_currency)].append(
-                Position(units, name, cost_number, cost_currency)
-            )
-    rows: list[dict[str, Any]] = []
-    for (account, cost_currency), lots in sorted(
-        groups.items(), key=lambda item: (item[0][0], item[0][1] or "")
-    ):
-        units = sum((lot.units for lot in lots), ZERO)
-        if units == 0:
-            continue
-        costed = [lot for lot in lots if lot.cost_number is not None]
-        average_cost = None
-        if costed and sum((lot.units for lot in costed), ZERO) != 0:
-            native = sum(
-                (lot.units * (lot.cost_number or ZERO) for lot in costed), ZERO
-            )
-            average_cost = _round6(native / sum((lot.units for lot in costed), ZERO))
-        rows.append(
-            {
-                "account": account,
-                "units": dec_str(units),
-                "cost_currency": cost_currency,
-                "average_cost": average_cost,
-            }
-        )
-    return rows
 
-
-def _commodity_summary(
-    snapshot: Snapshot,
-    commodity: str,
-    by_account: dict[str, dict[PositionKey, Decimal]] | None = None,
-) -> dict[str, Any]:
+def _commodity_summary(snapshot: Snapshot, commodity: str) -> dict[str, Any]:
+    # Reference catalog only: metadata and prices. Positions belong to
+    # Holdings (portfolio, as of a date), not here.
     series = _price_series(snapshot, commodity)
     all_dates = [d for points in series.values() for d, _ in points]
-    held = sum(
-        (
-            Decimal(row["units"])
-            for row in _held_positions(snapshot, commodity, by_account)
-        ),
-        ZERO,
-    )
     return {
         "commodity": commodity,
         "meta": {
             key: _meta_value(value)
             for key, value in snapshot.commodity_meta.get(commodity, {}).items()
         },
-        "held_units": dec_str(held) if held != 0 else None,
         "latest_prices": [
             {
                 "currency": quote,
@@ -1447,14 +1390,10 @@ def _commodity_summary(
 def commodities(snapshot: Snapshot) -> dict[str, Any]:
     """Every commodity seen in the ledger: commodity directives, price
     directives (either side), and posting units."""
-    by_account = aggregate_positions(
-            snapshot.transactions, roots=snapshot.roots.balance,
-            balance_roots=snapshot.roots.balance,
-        )
     return {
         "snapshot_id": snapshot.snapshot_id,
         "commodities": [
-            _commodity_summary(snapshot, name, by_account)
+            _commodity_summary(snapshot, name)
             for name in sorted(_commodity_names(snapshot))
         ],
     }
@@ -1465,7 +1404,6 @@ def commodity_detail(snapshot: Snapshot, commodity: str) -> dict[str, Any] | Non
         return None
     result = _commodity_summary(snapshot, commodity)
     result["snapshot_id"] = snapshot.snapshot_id
-    result["positions"] = _held_positions(snapshot, commodity)
     result["price_history"] = [
         {
             "currency": quote,

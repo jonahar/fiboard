@@ -1594,7 +1594,6 @@ function CommoditiesPage() {
                 <thead>
                   <tr className="border-b border-line">
                     <th className={th}>Commodity</th>
-                    <th className={th}>Held units</th>
                     <th className={th}>Latest price</th>
                     <th className={th}>Prices</th>
                   </tr>
@@ -1620,11 +1619,6 @@ function CommoditiesPage() {
                         )}
                       </td>
                       <td className={td}>
-                        {row.held_units !== null
-                          ? formatUnits(row.held_units, "").trim()
-                          : "—"}
-                      </td>
-                      <td className={td}>
                         {row.latest_prices.length === 0
                           ? "—"
                           : row.latest_prices.map((price) => (
@@ -1647,8 +1641,9 @@ function CommoditiesPage() {
         </StaleSection>
       )}
       <p className="mt-3 text-sm text-muted">
-        Every commodity in the ledger — declared, priced, or held. Held units are
-        asset and liability positions. Click a commodity for its price history.
+        Every commodity in the ledger — declared, priced, or held: a reference
+        catalog of metadata and prices. For your portfolio, see Holdings. Click
+        a commodity for its price history.
       </p>
     </>
   );
@@ -1657,7 +1652,6 @@ function CommoditiesPage() {
 const PRICE_TABLE_CAP = 200;
 
 function CommodityPage() {
-  const roots = useRoots();
   const { commodity } = commodityRoute.useParams();
   const navigate = useNavigate();
   const status = useStatus();
@@ -1694,6 +1688,10 @@ function CommodityPage() {
         <Link to="/commodities" className="text-muted hover:text-accent">
           ← Commodities
         </Link>
+        <span className="mx-2 text-muted">·</span>
+        <Link to="/holdings" className="text-muted hover:text-accent">
+          Holdings
+        </Link>
       </p>
       <h1 className="mb-4 text-xl font-semibold">
         {commodity}
@@ -1713,15 +1711,7 @@ function CommodityPage() {
       )}
       {data && (
         <StaleSection stale={query.isPlaceholderData} className="flex flex-col gap-4">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Card>
-              <div className="text-sm text-muted">Held units</div>
-              <div className="tabular mt-0.5 text-2xl font-semibold tracking-tight">
-                {data.held_units !== null
-                  ? formatUnits(data.held_units, commodity)
-                  : "—"}
-              </div>
-            </Card>
+          <div className="grid gap-3 sm:grid-cols-2">
             <Card>
               <div className="text-sm text-muted">Latest price</div>
               <div className="tabular mt-0.5 text-2xl font-semibold tracking-tight">
@@ -1778,59 +1768,6 @@ function CommodityPage() {
             )}
           </Card>
 
-          {data.positions.length > 0 && (
-            <Card>
-              <h2 className="mb-2 text-sm font-semibold">Held positions</h2>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-line">
-                      <th className={th}>Account</th>
-                      <th className={th}>Units</th>
-                      <th className={th}>Avg cost</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.positions.map((position) => (
-                      <tr
-                        key={`${position.account}:${position.cost_currency ?? ""}`}
-                        className="border-b border-line/60 last:border-0"
-                      >
-                        <td className="py-3 pr-3 align-top">
-                          <button
-                            className="text-left hover:text-accent"
-                            title={`Journal for ${position.account}`}
-                            onClick={() =>
-                              void navigate({
-                                to: "/journal",
-                                search: { account: position.account },
-                              })
-                            }
-                          >
-                            {position.account}
-                          </button>
-                          {position.account.split(":")[0] === roots.assets && (
-                            <Link
-                              to="/holdings"
-                              className="ml-2 text-xs text-muted hover:text-accent"
-                            >
-                              holdings
-                            </Link>
-                          )}
-                        </td>
-                        <td className={td}>{formatUnits(position.units, "").trim()}</td>
-                        <td className={td}>
-                          {position.average_cost !== null && position.cost_currency
-                            ? formatMoney(position.average_cost, position.cost_currency)
-                            : "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-          )}
 
           {priceRows.length > 0 && (
             <Card>

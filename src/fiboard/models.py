@@ -279,7 +279,6 @@ class LatestPriceModel(BaseModel):
 class CommodityModel(BaseModel):
     commodity: str
     meta: dict[str, Any]
-    held_units: str | None
     latest_prices: list[LatestPriceModel]
     price_count: int
     first_price_date: str | None
@@ -290,12 +289,6 @@ class CommoditiesModel(BaseModel):
     snapshot_id: str
     commodities: list[CommodityModel]
 
-
-class CommodityPositionModel(BaseModel):
-    account: str
-    units: str
-    cost_currency: str | None
-    average_cost: str | None
 
 
 class PricePointModel(BaseModel):
@@ -310,5 +303,4 @@ class PriceHistoryModel(BaseModel):
 
 class CommodityDetailModel(CommodityModel):
     snapshot_id: str
-    positions: list[CommodityPositionModel]
     price_history: list[PriceHistoryModel]
