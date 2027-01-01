@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorMessage, listKind } from "./query-state";
+import { errorMessage, listKind, shouldRetry } from "./query-state";
 
 describe("listKind", () => {
   it("shows ready when there are items, even if a refetch failed", () => {
@@ -38,5 +38,20 @@ describe("errorMessage", () => {
     );
     expect(errorMessage("nope")).toBe("unknown error");
     expect(errorMessage(null)).toBe("unknown error");
+  });
+});
+
+describe("shouldRetry", () => {
+  it("never retries an aborted request", () => {
+    const abort = new Error("aborted");
+    abort.name = "AbortError";
+    expect(shouldRetry(0, abort)).toBe(false);
+  });
+
+  it("retries real failures up to 3 times", () => {
+    const error = new Error("500 Internal Server Error");
+    expect(shouldRetry(0, error)).toBe(true);
+    expect(shouldRetry(2, error)).toBe(true);
+    expect(shouldRetry(3, error)).toBe(false);
   });
 });

@@ -17,8 +17,8 @@ export type Commodities = components["schemas"]["CommoditiesModel"];
 export type Commodity = components["schemas"]["CommodityModel"];
 export type CommodityDetail = components["schemas"]["CommodityDetailModel"];
 
-async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url);
+async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
   return (await response.json()) as T;
 }
@@ -33,7 +33,8 @@ function qs(params: Record<string, string | number | boolean | undefined>): stri
 }
 
 export const api = {
-  status: () => getJson<Status>(withBase("/api/v1/status")),
+  status: (signal?: AbortSignal) =>
+    getJson<Status>(withBase("/api/v1/status"), signal),
   reload: async (): Promise<Status> => {
     // Custom header: cross-site simple requests cannot set it, which
     // is the server's CSRF check for API writes.
@@ -44,7 +45,8 @@ export const api = {
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
     return (await response.json()) as Status;
   },
-  diagnostics: () => getJson<Diagnostics>(withBase("/api/v1/diagnostics")),
+  diagnostics: (signal?: AbortSignal) =>
+    getJson<Diagnostics>(withBase("/api/v1/diagnostics"), signal),
   dashboard: (p: {
     nw_period?: string;
     nw_granularity?: string;
@@ -52,24 +54,39 @@ export const api = {
     ie_granularity?: string;
     currency?: string;
     as_of?: string;
-  }) => getJson<Dashboard>(withBase(`/api/v1/dashboard${qs(p)}`)),
-  accounts: () => getJson<Accounts>(withBase("/api/v1/accounts")),
-  balanceSheet: (p: { as_of?: string; conversion: string; currency?: string }) =>
-    getJson<BalanceSheet>(withBase(`/api/v1/reports/balance-sheet${qs(p)}`)),
+  }, signal?: AbortSignal) =>
+    getJson<Dashboard>(withBase(`/api/v1/dashboard${qs(p)}`), signal),
+  accounts: (signal?: AbortSignal) =>
+    getJson<Accounts>(withBase("/api/v1/accounts"), signal),
+  balanceSheet: (
+    p: { as_of?: string; conversion: string; currency?: string },
+    signal?: AbortSignal,
+  ) =>
+    getJson<BalanceSheet>(
+      withBase(`/api/v1/reports/balance-sheet${qs(p)}`),
+      signal,
+    ),
   incomeStatement: (p: {
     from?: string;
     to?: string;
     conversion: string;
     currency?: string;
     tag?: string;
-  }) =>
-    getJson<IncomeStatement>(withBase(`/api/v1/reports/income-statement${qs(p)}`)),
-  holdings: (p: { as_of?: string; currency?: string }) =>
-    getJson<Holdings>(withBase(`/api/v1/reports/holdings${qs(p)}`)),
-  commodities: () => getJson<Commodities>(withBase("/api/v1/commodities")),
-  commodity: (commodity: string) =>
+  }, signal?: AbortSignal) =>
+    getJson<IncomeStatement>(
+      withBase(`/api/v1/reports/income-statement${qs(p)}`),
+      signal,
+    ),
+  holdings: (
+    p: { as_of?: string; currency?: string },
+    signal?: AbortSignal,
+  ) => getJson<Holdings>(withBase(`/api/v1/reports/holdings${qs(p)}`), signal),
+  commodities: (signal?: AbortSignal) =>
+    getJson<Commodities>(withBase("/api/v1/commodities"), signal),
+  commodity: (commodity: string, signal?: AbortSignal) =>
     getJson<CommodityDetail>(
       withBase(`/api/v1/commodities/${encodeURIComponent(commodity)}`),
+      signal,
     ),
   journal: (p: {
     account?: string;
@@ -79,6 +96,8 @@ export const api = {
     q?: string;
     limit: number;
     offset: number;
-  }) => getJson<Journal>(withBase(`/api/v1/journal${qs(p)}`)),
-  transaction: (id: string) => getJson<Transaction>(withBase(`/api/v1/journal/${id}`)),
+  }, signal?: AbortSignal) =>
+    getJson<Journal>(withBase(`/api/v1/journal${qs(p)}`), signal),
+  transaction: (id: string, signal?: AbortSignal) =>
+    getJson<Transaction>(withBase(`/api/v1/journal/${id}`), signal),
 };

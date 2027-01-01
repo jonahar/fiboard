@@ -36,6 +36,7 @@ import {
   fuzzyEnterCommit,
 } from "./combobox";
 import { filterCurrencies } from "./currency";
+import { useDebouncedSearchText } from "./debounce";
 import { formatMoney, formatPercent, formatUnits, todayIso } from "./format";
 import {
   activePreset,
@@ -309,7 +310,7 @@ function Shell() {
   const queryClient = useQueryClient();
   const statusQuery = useQuery({
     queryKey: ["status"],
-    queryFn: api.status,
+    queryFn: ({ signal }) => api.status(signal),
     refetchInterval: 5000,
   });
   const status = statusQuery.data ?? null;
@@ -483,8 +484,11 @@ function useConversionWarnings() {
   const status = useStatus();
   return useQuery({
     queryKey: ["conversion-warnings", status?.snapshot_id, status?.default_currency],
-    queryFn: () =>
-      api.balanceSheet({ conversion: "market", currency: status?.default_currency }),
+    queryFn: ({ signal }) =>
+      api.balanceSheet(
+        { conversion: "market", currency: status?.default_currency },
+        signal,
+      ),
     enabled: !!status,
     placeholderData: keepPreviousData,
     select: (data) => data.warnings,
@@ -495,7 +499,7 @@ function useDiagnostics() {
   const status = useStatus();
   return useQuery({
     queryKey: ["diagnostics", status?.snapshot_id],
-    queryFn: api.diagnostics,
+    queryFn: ({ signal }) => api.diagnostics(signal),
     enabled: !!status,
     placeholderData: keepPreviousData,
   });
@@ -609,7 +613,10 @@ function DiagnosticsPage() {
           every amount converts directly.</p>
         </Card>
       )}
-      <div className="space-y-4">
+      <StaleSection
+        stale={diagnostics.isPlaceholderData || conversion.isPlaceholderData}
+        className="space-y-4"
+      >
         {errors.length > 0 && (
           <Card>
             <h2 className="mb-2 font-semibold text-error-ink">
@@ -669,7 +676,7 @@ function DiagnosticsPage() {
             differ; reports link here when their own view has warnings.
           </p>
         )}
-      </div>
+      </StaleSection>
     </>
   );
 }
@@ -692,6 +699,36 @@ function Card({ children, className = "" }: { children: ReactNode; className?: s
     <section className={`rounded-card bg-card p-4 shadow-sm ring-1 ring-line ${className}`}>
       {children}
     </section>
+  );
+}
+
+/** Previous data kept mounted during a refetch (keepPreviousData)
+ * must not read as current: dim it, mark it busy, and show a small
+ * fixed "Updating…" pill (fixed, so nothing shifts or scrolls). */
+function StaleSection({
+  stale,
+  className = "",
+  children,
+}: {
+  stale: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      aria-busy={stale}
+      className={`${className} transition-opacity ${stale ? "opacity-60" : ""}`}
+    >
+      {stale && (
+        <span
+          role="status"
+          className="fixed right-4 bottom-4 z-50 rounded-full bg-card px-3 py-1.5 text-sm text-muted shadow-sm ring-1 ring-line"
+        >
+          Updating…
+        </span>
+      )}
+      {children}
+    </div>
   );
 }
 
@@ -1195,8 +1232,8 @@ function BalanceSheetPage() {
   const query = useQuery({
     // Sort is client-side only; keep it out of the key to avoid refetching.
     queryKey: ["balance-sheet", { ...search, sort: undefined }, status?.snapshot_id],
-    queryFn: () =>
-      api.balanceSheet({ as_of: search.as_of, conversion, currency }),
+    queryFn: ({ signal }) =>
+      api.balanceSheet({ as_of: search.as_of, conversion, currency }, signal),
     enabled: !!status,
     // Keep previous report mounted while controls refetch; unmounting
     // collapses page height and the browser clamps scroll position.
@@ -1217,7 +1254,7 @@ function BalanceSheetPage() {
       {query.isLoading && <p className="text-muted">Loading…</p>}
       {query.isError && <p className="text-error-ink">Failed to load balance sheet.</p>}
       {data && (
-        <>
+        <StaleSection stale={query.isPlaceholderData}>
           <WarningsHint warnings={data.warnings} />
           <div className="mb-4 grid gap-3 sm:grid-cols-3">
             <Headline label="Net worth" amount={netWorth} currency={data.currency} accent />
@@ -1251,7 +1288,7 @@ function BalanceSheetPage() {
               </p>
             </Card>
           </AccountSections>
-        </>
+        </StaleSection>
       )}
     </>
   );
@@ -1322,7 +1359,7 @@ function HoldingsPage() {
     // Sort state is client-side only; keep it out of the query key so
     // re-sorting never refetches.
     queryKey: ["holdings", search.as_of, currency, status?.snapshot_id],
-    queryFn: () => api.holdings({ as_of: search.as_of, currency }),
+    queryFn: ({ signal }) => api.holdings({ as_of: search.as_of, currency }, signal),
     enabled: !!status,
     placeholderData: keepPreviousData,
   });
@@ -1367,7 +1404,7 @@ function HoldingsPage() {
       {query.isLoading && <p className="text-muted">Loading…</p>}
       {query.isError && <p className="text-error-ink">Failed to load holdings.</p>}
       {data && (
-        <>
+        <StaleSection stale={query.isPlaceholderData}>
           <WarningsHint warnings={data.warnings} />
           <div className="mb-4 grid gap-3 sm:grid-cols-3">
             <Headline
@@ -1482,7 +1519,7 @@ function HoldingsPage() {
             {totals.incomplete === true &&
               " Some rows could not be valued, so the totals may be incomplete."}
           </p>
-        </>
+        </StaleSection>
       )}
     </>
   );
@@ -1503,11 +1540,14 @@ function CommoditiesPage() {
   const status = useStatus();
   const query = useQuery({
     queryKey: ["commodities", status?.snapshot_id],
-    queryFn: api.commodities,
+    queryFn: ({ signal }) => api.commodities(signal),
     enabled: !!status,
     placeholderData: keepPreviousData,
   });
-  const needle = (search.q ?? "").trim().toLowerCase();
+  const searchText = useDebouncedSearchText(search.q, (q) =>
+    void navigate({ search: { q }, replace: true, resetScroll: false }),
+  );
+  const needle = searchText.text.trim().toLowerCase();
   const rows = (query.data?.commodities ?? []).filter(
     (row) =>
       !needle ||
@@ -1525,27 +1565,27 @@ function CommoditiesPage() {
       <div className="mb-4">
         <input
           type="search"
-          value={search.q ?? ""}
+          value={searchText.text}
           placeholder="Search commodities…"
           aria-label="Search commodities"
-          onChange={(e) =>
-            void navigate({
-              search: { q: e.target.value || undefined },
-              replace: true,
-              resetScroll: false,
-            })
-          }
+          onChange={(e) => searchText.onChange(e.target.value)}
+          onCompositionStart={searchText.onCompositionStart}
+          onCompositionEnd={(e) => searchText.onCompositionEnd(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") searchText.commitNow();
+          }}
           className="w-full max-w-sm rounded-lg bg-card px-3 py-2 text-sm ring-1 ring-line outline-none focus:ring-accent"
         />
       </div>
       {query.isLoading && <p className="text-muted">Loading…</p>}
       {query.isError && <p className="text-error-ink">Failed to load commodities.</p>}
       {query.data && (
+        <StaleSection stale={query.isPlaceholderData}>
         <Card>
           {rows.length === 0 ? (
             <p className="text-muted">
               {needle
-                ? `No commodities match “${search.q}”.`
+                ? `No commodities match “${searchText.text}”.`
                 : "No commodities in this ledger."}
             </p>
           ) : (
@@ -1604,6 +1644,7 @@ function CommoditiesPage() {
             </div>
           )}
         </Card>
+        </StaleSection>
       )}
       <p className="mt-3 text-sm text-muted">
         Every commodity in the ledger — declared, priced, or held. Held units are
@@ -1623,9 +1664,10 @@ function CommodityPage() {
   const [showAllPrices, setShowAllPrices] = useState(false);
   const query = useQuery({
     queryKey: ["commodity", commodity, status?.snapshot_id],
-    queryFn: () => api.commodity(commodity),
+    queryFn: ({ signal }) => api.commodity(commodity, signal),
     enabled: !!status,
     retry: false,
+    placeholderData: keepPreviousData,
   });
   const data = query.data;
   const th =
@@ -1670,7 +1712,7 @@ function CommodityPage() {
         </p>
       )}
       {data && (
-        <div className="flex flex-col gap-4">
+        <StaleSection stale={query.isPlaceholderData} className="flex flex-col gap-4">
           <div className="grid gap-3 sm:grid-cols-3">
             <Card>
               <div className="text-sm text-muted">Held units</div>
@@ -1831,7 +1873,7 @@ function CommodityPage() {
               )}
             </Card>
           )}
-        </div>
+        </StaleSection>
       )}
     </>
   );
@@ -1857,8 +1899,8 @@ function IncomeStatementPage() {
       range,
       status?.snapshot_id,
     ],
-    queryFn: () =>
-      api.incomeStatement({ ...range, conversion, currency, tag: search.tag }),
+    queryFn: ({ signal }) =>
+      api.incomeStatement({ ...range, conversion, currency, tag: search.tag }, signal),
     enabled: !!status,
     placeholderData: keepPreviousData,
   });
@@ -2048,7 +2090,7 @@ function IncomeStatementPage() {
       {query.isLoading && <p className="text-muted">Loading…</p>}
       {query.isError && <p className="text-error-ink">Failed to load income statement.</p>}
       {data && (
-        <>
+        <StaleSection stale={query.isPlaceholderData}>
           <WarningsHint warnings={data.warnings} />
           <div className="mb-4 grid gap-3 sm:grid-cols-3">
             <Headline label={roots.income} amount={totals.income as string} currency={data.currency} />
@@ -2087,7 +2129,7 @@ function IncomeStatementPage() {
               })
             }
           />
-        </>
+        </StaleSection>
       )}
     </>
   );
@@ -2487,7 +2529,7 @@ function DashboardPage() {
   const currency = search.currency ?? status?.default_currency;
   const query = useQuery({
     queryKey: ["dashboard", search, status?.snapshot_id],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       api.dashboard({
         nw_period: nwPeriod,
         nw_granularity: search.nw_granularity,
@@ -2495,7 +2537,7 @@ function DashboardPage() {
         ie_granularity: search.ie_granularity,
         currency,
         as_of: search.as_of,
-      }),
+      }, signal),
     enabled: !!status,
     // Keep the charts (and their header controls) mounted while a
     // period/granularity change refetches.
@@ -2541,7 +2583,7 @@ function DashboardPage() {
       {query.isLoading && <p className="text-muted">Loading…</p>}
       {query.isError && <p className="text-error-ink">Failed to load dashboard.</p>}
       {data && (
-        <>
+        <StaleSection stale={query.isPlaceholderData}>
           <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">
             Overview
           </h2>
@@ -2629,7 +2671,7 @@ function DashboardPage() {
               ))}
             </div>
           )}
-        </>
+        </StaleSection>
       )}
     </>
   );
@@ -2639,12 +2681,16 @@ function JournalPage() {
   const search = journalRoute.useSearch();
   const navigate = useNavigate({ from: journalRoute.fullPath });
   const status = useStatus();
-  const accounts = useQuery({ queryKey: ["accounts"], queryFn: api.accounts });
+  const accounts = useQuery({
+    queryKey: ["accounts"],
+    queryFn: ({ signal }) => api.accounts(signal),
+  });
   const [expanded, setExpanded] = useState<string | null>(null);
   const pageSize = 100;
   const query = useInfiniteQuery({
     queryKey: ["journal", search, status?.snapshot_id],
-    queryFn: ({ pageParam }) => api.journal({ ...search, limit: pageSize, offset: pageParam }),
+    queryFn: ({ pageParam, signal }) =>
+      api.journal({ ...search, limit: pageSize, offset: pageParam }, signal),
     initialPageParam: 0,
     getNextPageParam: (last, pages) =>
       pages.length * pageSize < last.total ? pages.length * pageSize : undefined,
@@ -2673,6 +2719,7 @@ function JournalPage() {
     "rounded-full bg-card px-3 py-1.5 text-sm ring-1 ring-line outline-none focus:ring-accent";
   const patch = (p: JournalSearch, replace = false) =>
     void navigate({ search: (s) => ({ ...s, ...p }), replace, resetScroll: false });
+  const searchText = useDebouncedSearchText(search.q, (q) => patch({ q }, true));
 
   return (
     <>
@@ -2683,8 +2730,13 @@ function JournalPage() {
           className={inputClass}
           placeholder="Search payee, narration, account…"
           aria-label="Search transactions"
-          value={search.q ?? ""}
-          onChange={(e) => patch({ q: e.target.value || undefined }, true)}
+          value={searchText.text}
+          onChange={(e) => searchText.onChange(e.target.value)}
+          onCompositionStart={searchText.onCompositionStart}
+          onCompositionEnd={(e) => searchText.onCompositionEnd(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") searchText.commitNow();
+          }}
         />
         <FuzzyAutocomplete
           value={search.account ?? ""}
@@ -2718,7 +2770,7 @@ function JournalPage() {
           value={search.to ?? ""}
           onChange={(e) => patch({ to: e.target.value || undefined })}
         />
-        {(search.account || search.tag || search.q || search.from || search.to) && (
+        {(search.account || search.tag || searchText.text || search.from || search.to) && (
           <button
             className="text-sm text-accent underline"
             onClick={() => void navigate({ search: {}, resetScroll: false })}
@@ -2742,6 +2794,7 @@ function JournalPage() {
           onRetry={() => void query.fetchNextPage()}
         />
       )}
+      <StaleSection stale={query.isPlaceholderData}>
       <Card className="!p-0">
         <div ref={parentRef} className="h-[65vh] overflow-auto px-6">
           {kind === "loading" && (
@@ -2785,6 +2838,7 @@ function JournalPage() {
           </div>
         </div>
       </Card>
+      </StaleSection>
       {query.hasNextPage && (
         <div className="mt-4 text-center">
           <button
@@ -2811,7 +2865,7 @@ function TransactionRow({
 }) {
   const detail = useQuery({
     queryKey: ["transaction", txn.id],
-    queryFn: () => api.transaction(txn.id),
+    queryFn: ({ signal }) => api.transaction(txn.id, signal),
     enabled: expanded,
   });
   const shown = detail.data ?? txn;
