@@ -40,10 +40,15 @@ class Bucket:
     label: str
 
 
-def _add_months(day: date, months: int) -> date:
+def _add_months(day: date, months: int) -> date | None:
+    """``day`` shifted by ``months``, or None when the result falls
+    outside the representable date range (year 1..9999) — extreme
+    as_of values must degrade gracefully, not 500."""
     total = day.year * 12 + (day.month - 1) + months
     year, month = divmod(total, 12)
     month += 1
+    if not 1 <= year <= 9999:
+        return None
     return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
 
 
@@ -77,7 +82,10 @@ def make_buckets(
         anchor = first_date or as_of
         period_start = None
     else:
-        period_start = _add_months(as_of, -_PERIOD_MONTHS[period]) + timedelta(days=1)
+        shifted = _add_months(as_of, -_PERIOD_MONTHS[period])
+        # as_of near year 1: the trailing period starts before the
+        # representable range, so it effectively starts at date.min.
+        period_start = date.min if shifted is None else shifted + timedelta(days=1)
         anchor = period_start
     step = _BUCKET_MONTHS[granularity]
     buckets: list[Bucket] = []
@@ -90,10 +98,14 @@ def make_buckets(
         buckets.append(
             Bucket(
                 start=bucket_start,
-                end=min(next_start - timedelta(days=1), as_of),
+                end=as_of
+                if next_start is None
+                else min(next_start - timedelta(days=1), as_of),
                 label=_bucket_label(start, granularity),
             )
         )
+        if next_start is None:
+            break
         start = next_start
     return buckets
 

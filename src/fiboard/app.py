@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -38,6 +38,30 @@ from .service import LedgerService
 Conversion = Literal["market", "cost", "units"]
 Period = Literal["6m", "12m", "2y", "5y", "all"]
 Granularity = Literal["monthly", "yearly"]
+# Beancount commodity/currency names are uppercase (USD, ACME, BRK.B).
+# A well-formed but unknown currency is not an error: it may have
+# prices in the ledger, and without them conversion reports the
+# totals incomplete. A malformed one (lowercase, blank) is a 422.
+CurrencyParam = Annotated[
+    str | None, Query(pattern=r"^[A-Z][A-Z0-9'._-]*$")
+]
+
+
+def only_query_params(*allowed: str):  # type: ignore[no-untyped-def]
+    """Dependency rejecting unknown query params with a 422 naming
+    them, so a typo (``?curreny=EUR``) fails loudly instead of
+    silently falling back to defaults."""
+    allowed_set = frozenset(allowed)
+
+    def check(request: Request) -> None:
+        unknown = sorted(set(request.query_params) - allowed_set)
+        if unknown:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Unknown query parameter(s): {', '.join(unknown)}",
+            )
+
+    return Depends(check)
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -127,10 +151,19 @@ class HostGuardMiddleware(BaseHTTPMiddleware):
         self.prefix = prefix
         self.allowed_hosts = allowed_hosts or []
 
+    def _with_headers(self, request: Request, response: Response) -> Response:
+        response.headers["X-FiBoard-Auth"] = "disabled-local"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        if request.url.path.startswith(f"{self.prefix}/api/"):
+            # Ledger JSON must never sit in a shared proxy cache.
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     async def dispatch(self, request: Request, call_next):  # type: ignore[no-untyped-def]
         host = _normalize_host(request.headers.get("host", ""))
         if not host or not _host_allowed(host, self.allowed_hosts):
-            return JSONResponse(
+            return self._with_headers(request, JSONResponse(
                 {
                     "detail": (
                         f"Host {host or '(missing)'!r} is not allowed. FiBoard "
@@ -141,19 +174,19 @@ class HostGuardMiddleware(BaseHTTPMiddleware):
                     )
                 },
                 status_code=400,
-            )
+            ))
         if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path.startswith(
             f"{self.prefix}/api/"
         ):
             origin = request.headers.get("origin")
             origin_host = _normalize_host(urlsplit(origin).hostname or "") if origin else None
             if origin is not None and origin_host != host:
-                return JSONResponse(
+                return self._with_headers(request, JSONResponse(
                     {"detail": "Cross-origin API writes are not allowed."},
                     status_code=403,
-                )
+                ))
             if not request.headers.get("x-fiboard-request"):
-                return JSONResponse(
+                return self._with_headers(request, JSONResponse(
                     {
                         "detail": (
                             "API writes require the X-FiBoard-Request header "
@@ -161,10 +194,9 @@ class HostGuardMiddleware(BaseHTTPMiddleware):
                         )
                     },
                     status_code=403,
-                )
+                ))
         response = await call_next(request)
-        response.headers["X-FiBoard-Auth"] = "disabled-local"
-        return response
+        return self._with_headers(request, response)
 
 
 def is_localhost(host: str) -> bool:
@@ -196,16 +228,19 @@ def create_app(
     hosts.extend(entry.strip().lower() for entry in (allowed_hosts or []) if entry.strip())
     app.add_middleware(HostGuardMiddleware, prefix=prefix, allowed_hosts=hosts)
 
-    @app.get(f"{prefix}/api/v1/status", response_model=StatusModel)
+    @app.get(f"{prefix}/api/v1/status", response_model=StatusModel,
+             dependencies=[only_query_params()])
     def status() -> dict:
         return service.status()
 
-    @app.post(f"{prefix}/api/v1/reload", response_model=StatusModel)
+    @app.post(f"{prefix}/api/v1/reload", response_model=StatusModel,
+              dependencies=[only_query_params()])
     def reload() -> dict:
         service.reload()
         return service.status()
 
-    @app.get(f"{prefix}/api/v1/diagnostics", response_model=DiagnosticsModel)
+    @app.get(f"{prefix}/api/v1/diagnostics", response_model=DiagnosticsModel,
+             dependencies=[only_query_params()])
     def diagnostics() -> dict:
         snapshot, _config = service.current()
         return {
@@ -213,7 +248,8 @@ def create_app(
             "diagnostics": [d.as_dict() for d in service.diagnostics()],
         }
 
-    @app.get(f"{prefix}/api/v1/accounts", response_model=AccountsModel)
+    @app.get(f"{prefix}/api/v1/accounts", response_model=AccountsModel,
+             dependencies=[only_query_params()])
     def accounts() -> dict:
         snapshot, _config = service.current()
         return {
@@ -221,13 +257,16 @@ def create_app(
             "accounts": service.accounts(),
         }
 
-    @app.get(f"{prefix}/api/v1/dashboard", response_model=DashboardModel)
+    @app.get(f"{prefix}/api/v1/dashboard", response_model=DashboardModel,
+             dependencies=[only_query_params(
+                 "nw_period", "nw_granularity", "ie_period", "ie_granularity",
+                 "currency", "as_of")])
     def get_dashboard(
         nw_period: Period = "5y",
         nw_granularity: Granularity | None = None,
         ie_period: Period = "12m",
         ie_granularity: Granularity | None = None,
-        currency: str | None = None,
+        currency: CurrencyParam = None,
         as_of: date | None = None,
     ) -> dict:
         snapshot, config = service.current()
@@ -242,11 +281,13 @@ def create_app(
             as_of=as_of or date.today(),
         )
 
-    @app.get(f"{prefix}/api/v1/reports/balance-sheet", response_model=BalanceSheetModel)
+    @app.get(f"{prefix}/api/v1/reports/balance-sheet", response_model=BalanceSheetModel,
+             dependencies=[only_query_params(
+                 "as_of", "conversion", "currency", "show_zero", "show_closed")])
     def get_balance_sheet(
         as_of: date | None = None,
         conversion: Conversion = "market",
-        currency: str | None = None,
+        currency: CurrencyParam = None,
         show_zero: bool | None = None,
         show_closed: bool | None = None,
     ) -> dict:
@@ -261,12 +302,16 @@ def create_app(
             show_closed=settings.show_closed_accounts if show_closed is None else show_closed,
         )
 
-    @app.get(f"{prefix}/api/v1/reports/income-statement", response_model=IncomeStatementModel)
+    @app.get(f"{prefix}/api/v1/reports/income-statement",
+             response_model=IncomeStatementModel,
+             dependencies=[only_query_params(
+                 "from", "to", "conversion", "currency", "tag",
+                 "show_zero", "show_closed")])
     def get_income_statement(
         from_: Annotated[date | None, Query(alias="from")] = None,
         to: date | None = None,
         conversion: Conversion = "market",
-        currency: str | None = None,
+        currency: CurrencyParam = None,
         tag: str | None = None,
         show_zero: bool | None = None,
         show_closed: bool | None = None,
@@ -275,6 +320,11 @@ def create_app(
         settings = config.settings
         end = to or date.today()
         start = from_ or date(end.year, 1, 1)
+        if start > end:
+            raise HTTPException(
+                status_code=422,
+                detail=f"'from' ({start}) must not be after 'to' ({end})",
+            )
         result = income_statement(
             snapshot,
             date_from=start,
@@ -288,10 +338,11 @@ def create_app(
         result["from_"] = result.pop("from")
         return result
 
-    @app.get(f"{prefix}/api/v1/reports/holdings", response_model=HoldingsModel)
+    @app.get(f"{prefix}/api/v1/reports/holdings", response_model=HoldingsModel,
+             dependencies=[only_query_params("as_of", "currency")])
     def get_holdings(
         as_of: date | None = None,
-        currency: str | None = None,
+        currency: CurrencyParam = None,
     ) -> dict:
         snapshot, _config = service.current()
         return holdings(
@@ -300,13 +351,15 @@ def create_app(
             currency=currency or snapshot.default_currency,
         )
 
-    @app.get(f"{prefix}/api/v1/commodities", response_model=CommoditiesModel)
+    @app.get(f"{prefix}/api/v1/commodities", response_model=CommoditiesModel,
+             dependencies=[only_query_params()])
     def get_commodities() -> dict:
         return commodities(service.current()[0])
 
     @app.get(
         f"{prefix}/api/v1/commodities/{{commodity}}",
         response_model=CommodityDetailModel,
+        dependencies=[only_query_params()],
     )
     def get_commodity(commodity: str) -> dict:
         detail = commodity_detail(service.current()[0], commodity)
@@ -314,7 +367,9 @@ def create_app(
             raise HTTPException(status_code=404, detail="Unknown commodity")
         return detail
 
-    @app.get(f"{prefix}/api/v1/journal", response_model=JournalModel)
+    @app.get(f"{prefix}/api/v1/journal", response_model=JournalModel,
+             dependencies=[only_query_params(
+                 "account", "tag", "from", "to", "q", "limit", "offset")])
     def get_journal(
         account: str | None = None,
         tag: str | None = None,
@@ -324,6 +379,11 @@ def create_app(
         limit: Annotated[int, Query(ge=1, le=500)] = 100,
         offset: Annotated[int, Query(ge=0)] = 0,
     ) -> dict:
+        if from_ is not None and to is not None and from_ > to:
+            raise HTTPException(
+                status_code=422,
+                detail=f"'from' ({from_}) must not be after 'to' ({to})",
+            )
         return journal(
             service.current()[0],
             account=account,
@@ -335,12 +395,44 @@ def create_app(
             offset=offset,
         )
 
-    @app.get(f"{prefix}/api/v1/journal/{{txn_id}}", response_model=TransactionModel)
+    @app.get(f"{prefix}/api/v1/journal/{{txn_id}}", response_model=TransactionModel,
+             dependencies=[only_query_params()])
     def get_transaction(txn_id: str) -> dict:
         detail = service.transaction_detail(txn_id)
         if detail is None:
             raise HTTPException(status_code=404, detail="Transaction not found in snapshot")
         return detail
+
+    # Unknown API paths are a JSON 404, never the SPA. Registered
+    # after every real API route (first match wins) and before the
+    # SPA catch-all.
+    def api_not_found() -> JSONResponse:
+        return JSONResponse({"detail": "Not found"}, status_code=404)
+
+    def api_root() -> JSONResponse:
+        # Bare /api: a pointer when the frontend is not built (dev),
+        # otherwise just another unknown API path.
+        if (STATIC_DIR / "index.html").exists():
+            return api_not_found()
+        return JSONResponse(
+            {
+                "fiboard": __version__,
+                "message": "Frontend not built. Run ./scripts/build-frontend.sh "
+                "or use the Vite dev server.",
+                "api": f"{prefix}/api/v1/status",
+            }
+        )
+
+    app.api_route(
+        f"{prefix}/api",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+        include_in_schema=False,
+    )(api_root)
+    app.api_route(
+        f"{prefix}/api/{{path:path}}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+        include_in_schema=False,
+    )(api_not_found)
 
     def root_redirect() -> RedirectResponse:
         # Server-side redirect so the app root lands on the default page
@@ -406,18 +498,5 @@ def create_app(
             ):
                 return FileResponse(candidate)
             return index_response()
-
-    else:
-
-        @app.get(f"{prefix}/api", include_in_schema=False)
-        def api_root() -> JSONResponse:
-            return JSONResponse(
-                {
-                    "fiboard": __version__,
-                    "message": "Frontend not built. Run ./scripts/build-frontend.sh "
-                    "or use the Vite dev server.",
-                    "api": f"{prefix}/api/v1/status",
-                }
-            )
 
     return app

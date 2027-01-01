@@ -7,7 +7,9 @@ the current code deliberately keeps open so later tiers need no rewrite.
 ## Seams present today
 
 - **Versioned JSON API** (`/api/v1/…`) with an OpenAPI contract. The
-  built-in UI consumes the same API future extensions will.
+  built-in UI consumes the same API future extensions will. Unknown
+  API paths are a JSON 404 and unknown query parameters a 422 naming
+  them, so typos fail loudly instead of silently using defaults.
 - **Snapshot IDs** on every successful `/api/v1/…` response: an
   extension panel and the report next to it always describe the same
   ledger snapshot.

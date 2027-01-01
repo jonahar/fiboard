@@ -163,7 +163,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9'._-]*$"
                 },
                 {
                   "type": "null"
@@ -258,7 +259,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9'._-]*$"
                 },
                 {
                   "type": "null"
@@ -385,7 +387,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9'._-]*$"
                 },
                 {
                   "type": "null"
@@ -496,7 +499,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9'._-]*$"
                 },
                 {
                   "type": "null"
