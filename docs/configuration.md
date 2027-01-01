@@ -20,7 +20,13 @@ show_closed_accounts = false
   the sidebar; that choice is remembered in their browser (localStorage)
   and wins over the default.
 - `show_zero_balance_accounts` / `show_closed_accounts` — include
-  zero-balance / closed accounts in report trees.
+  zero-balance / closed accounts in report trees. The two are
+  independent: a zero account closed by the report date shows with
+  `show_closed_accounts` alone (even if it closed before the report
+  period), a zero account still open shows with
+  `show_zero_balance_accounts` alone, and an account opened after
+  the report date/period end never shows. Non-zero accounts always
+  show.
 
 Invalid config — unknown keys, wrong types, unknown values — is reported
 as a diagnostic in the UI rather than silently ignored, with the default

@@ -943,9 +943,19 @@ def prune_tree(
     *,
     show_zero: bool,
     show_closed: bool,
+    opened: dict[str, date],
     closed: dict[str, date],
     as_of: date,
 ) -> list[TreeNode]:
+    """Drop accounts the report window/flags exclude. ``as_of`` is
+    the window end (balance-sheet date / income period end).
+
+    The flags are independent: a zero account closed by ``as_of``
+    shows iff ``show_closed`` (even if it closed before the window —
+    the flag opts into seeing closed accounts), a zero account still
+    open at ``as_of`` shows iff ``show_zero``, and an account opened
+    after ``as_of`` never shows. Non-zero accounts always show, and
+    ancestors of shown accounts are retained."""
     def is_zero(node: TreeNode) -> bool:
         if node.total is not None:
             return node.total == 0 and not node.incomplete
@@ -955,10 +965,15 @@ def prune_tree(
         node.children = {k: v for k, v in node.children.items() if keep(v)}
         if node.children:
             return True
-        closed_date = closed.get(node.account)
-        if closed_date is not None and closed_date <= as_of and not show_closed and is_zero(node):
+        opened_date = opened.get(node.account)
+        if opened_date is not None and opened_date > as_of:
             return False
-        return show_zero or not is_zero(node)
+        if not is_zero(node):
+            return True
+        closed_date = closed.get(node.account)
+        if closed_date is not None and closed_date <= as_of:
+            return show_closed
+        return show_zero
 
     return [node for node in nodes if keep(node) or node.children]
 
@@ -1036,7 +1051,8 @@ def balance_sheet(
     tree = build_tree(by_account, roots, converter, all_accounts=all_accounts)
     tree = prune_tree(
         tree, show_zero=show_zero, show_closed=show_closed,
-        closed=snapshot.accounts_closed, as_of=as_of,
+        opened=snapshot.accounts_open, closed=snapshot.accounts_closed,
+        as_of=as_of,
     )
     income_by_account = aggregate_positions(
         snapshot.transactions, date_to=as_of,
@@ -1112,7 +1128,8 @@ def income_statement(
     tree = build_tree(by_account, roots, converter, all_accounts=all_accounts)
     tree = prune_tree(
         tree, show_zero=show_zero, show_closed=show_closed,
-        closed=snapshot.accounts_closed, as_of=date_to,
+        opened=snapshot.accounts_open, closed=snapshot.accounts_closed,
+        as_of=date_to,
     )
     present = {node.account for node in tree}
     for root in roots:

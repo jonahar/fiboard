@@ -945,3 +945,124 @@ option "operating_currency" "USD"
     (diag,) = snapshot.diagnostics()
     assert diag.kind == "missing-cost-basis"
     assert "10 ACME in Actifs:Broker " in diag.message
+
+
+def _tree_accounts(sections):
+    found = set()
+    for node in sections:
+        found.add(node["account"])
+        found |= _tree_accounts(node["children"])
+    return found
+
+
+_FLAG_LEDGER = """
+option "operating_currency" "USD"
+2020-01-01 open Assets:Cash USD
+2020-01-01 open Assets:Old USD
+2020-01-01 open Assets:Empty USD
+2020-01-01 open Assets:ClosedRich USD
+2020-01-01 open Assets:ClosedInWindow USD
+2024-06-01 open Assets:New USD
+2025-06-01 open Assets:Future USD
+2020-01-01 open Equity:Opening USD
+2020-01-01 open Expenses:Food USD
+2020-01-01 open Expenses:OldSub USD
+2020-01-01 open Expenses:EmptySub USD
+2024-06-01 open Expenses:NewSub USD
+2025-06-01 open Expenses:FutureSub USD
+2021-01-01 close Assets:Old
+2021-01-01 close Expenses:OldSub
+2024-06-01 close Assets:ClosedInWindow
+2024-06-01 close Assets:ClosedRich
+2020-02-01 * "Opening"
+  Assets:Cash 100 USD
+  Equity:Opening -100 USD
+2020-02-01 * "Rich"
+  Assets:ClosedRich 50 USD
+  Equity:Opening -50 USD
+2024-03-01 * "Groceries"
+  Expenses:Food 10 USD
+  Assets:Cash -10 USD
+"""
+
+
+@pytest.mark.parametrize(
+    ("show_zero", "show_closed"),
+    [(False, False), (True, False), (False, True), (True, True)],
+)
+def test_show_zero_show_closed_matrix_balance(tmp_path, show_zero, show_closed):
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(_FLAG_LEDGER)
+    report = balance_sheet(
+        load_snapshot(ledger), as_of=date(2024, 12, 31), mode="market",
+        currency="USD", show_zero=show_zero, show_closed=show_closed,
+    )
+    accounts = _tree_accounts(report["sections"])
+    # Non-zero always shows, even closed.
+    assert "Assets:Cash" in accounts
+    assert "Assets:ClosedRich" in accounts
+    # Closed zero (before or during the window): show_closed only,
+    # independent of show_zero.
+    assert ("Assets:Old" in accounts) is show_closed
+    assert ("Assets:ClosedInWindow" in accounts) is show_closed
+    # Open zero (opened before or during the window): show_zero only.
+    assert ("Assets:Empty" in accounts) is show_zero
+    assert ("Assets:New" in accounts) is show_zero
+    # Opened after as_of: never.
+    assert "Assets:Future" not in accounts
+
+
+@pytest.mark.parametrize(
+    ("show_zero", "show_closed"),
+    [(False, False), (True, False), (False, True), (True, True)],
+)
+def test_show_zero_show_closed_matrix_income(tmp_path, show_zero, show_closed):
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(_FLAG_LEDGER)
+    report = income_statement(
+        load_snapshot(ledger), date_from=date(2024, 1, 1),
+        date_to=date(2024, 12, 31), mode="market", currency="USD",
+        show_zero=show_zero, show_closed=show_closed,
+    )
+    accounts = _tree_accounts(report["sections"])
+    assert "Expenses:Food" in accounts
+    # Closed before the period: show_closed opts into seeing it.
+    assert ("Expenses:OldSub" in accounts) is show_closed
+    assert ("Expenses:EmptySub" in accounts) is show_zero
+    assert ("Expenses:NewSub" in accounts) is show_zero
+    assert "Expenses:FutureSub" not in accounts
+
+
+def test_show_closed_custom_roots(tmp_path):
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(
+        """
+option "operating_currency" "USD"
+option "name_assets" "Actifs"
+option "name_liabilities" "Passifs"
+option "name_equity" "Capital"
+option "name_income" "Revenus"
+option "name_expenses" "Depenses"
+2020-01-01 open Actifs:Cash USD
+2020-01-01 open Actifs:Vieux USD
+2025-06-01 open Actifs:Futur USD
+2020-01-01 open Capital:Opening USD
+2021-01-01 close Actifs:Vieux
+2020-02-01 * "Opening"
+  Actifs:Cash 100 USD
+  Capital:Opening -100 USD
+"""
+    )
+    snapshot = load_snapshot(ledger)
+    shown = balance_sheet(
+        snapshot, as_of=date(2024, 12, 31), mode="market", currency="USD",
+        show_zero=False, show_closed=True,
+    )
+    accounts = _tree_accounts(shown["sections"])
+    assert "Actifs:Vieux" in accounts
+    assert "Actifs:Futur" not in accounts
+    hidden = balance_sheet(
+        snapshot, as_of=date(2024, 12, 31), mode="market", currency="USD",
+        show_zero=True, show_closed=False,
+    )
+    assert "Actifs:Vieux" not in _tree_accounts(hidden["sections"])
